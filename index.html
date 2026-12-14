@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#09090b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>RADAR FlashFeed — Anti-Scroll</title>
+  <meta name="description" content="Sistema de flashcards estilo scroll vertical con repetición espaciada FSRS, clasificación por áreas de vida, progreso motivador y tutor IA." />
+
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2309090b'/%3E%3Cpath d='M36 12L18 36h13l-4 16 19-24H33l3-16z' fill='%2384cc16'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- KaTeX for math formulas -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- ==================== VIEW 1: FEED ANTI-SCROLL ==================== -->
+    <section id="view-feed" class="view view-active" aria-label="Feed Anti-Scroll">
+      <header class="feed-hud">
+        <div class="hud-top-row">
+          <div class="hud-counters">
+            <span class="counter-pill" title="Pendientes ahora">
+              <span class="dot-live"></span>
+              <strong id="hud-due-count">0</strong> pendientes
+            </span>
+            <span class="counter-pill counter-muted" title="Repasadas hoy">
+              ✓ <strong id="hud-today-count">0</strong>/<span id="hud-goal-count">25</span>
+            </span>
+          </div>
+          <div class="hud-streak-badge" id="hud-streak-btn" title="Racha activa">
+            ⚡ <strong id="hud-streak-days">0</strong>d
+          </div>
+        </div>
+        <div class="hud-progress-track">
+          <div class="hud-progress-fill" id="hud-progress-fill" style="width: 0%"></div>
+        </div>
+        <div class="area-filter-strip" id="feed-area-pills">
+          <!-- Dynamically populated -->
+        </div>
+      </header>
+
+      <main id="feed-scroller" class="feed-scroller" tabindex="0">
+        <!-- Vertical scroll-snap slides injected here -->
+      </main>
+    </section>
+
+    <!-- ==================== VIEW 2: BIBLIOTECA / CLASIFICACIÓN ==================== -->
+    <section id="view-library" class="view" aria-label="Biblioteca y Clasificación">
+      <header class="page-header">
+        <div>
+          <h1 class="page-title">Biblioteca</h1>
+          <p class="page-subtitle">Clasificación por áreas de vida y mazos</p>
+        </div>
+        <button class="icon-btn" id="btn-new-area" title="Nueva Área">+ Área</button>
+      </header>
+
+      <div class="library-content" id="library-content">
+        <!-- Areas grid or selected area drilldown -->
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: PROGRESO MOTIVADOR ==================== -->
+    <section id="view-progress" class="view" aria-label="Progreso y Racha">
+      <header class="page-header">
+        <div>
+          <h1 class="page-title">Tu Progreso</h1>
+          <p class="page-subtitle">Cada tarjeta es tiempo rescatado del scroll</p>
+        </div>
+        <div class="level-badge" id="progress-level-badge">Nv. 1</div>
+      </header>
+
+      <div class="progress-content" id="progress-content">
+        <!-- Streak, rescued minutes, heatmap, mastery by area -->
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 4: CREAR / IA / IMPORTAR ==================== -->
+    <section id="view-studio" class="view" aria-label="Crear, IA y Sincronización">
+      <header class="page-header">
+        <div>
+          <h1 class="page-title">Estudio &amp; IA</h1>
+          <p class="page-subtitle">Cero fricción para alimentar tus mazos</p>
+        </div>
+      </header>
+
+      <div class="studio-tabs" id="studio-tabs">
+        <button class="studio-tab active" data-tab="ai-gen">✨ Generar IA</button>
+        <button class="studio-tab" data-tab="manual">➕ Manual</button>
+        <button class="studio-tab" data-tab="import">📥 Importar</button>
+        <button class="studio-tab" data-tab="settings">⚙️ Config</button>
+      </div>
+
+      <div class="studio-body" id="studio-body">
+        <!-- Tab panels rendered by app.js -->
+      </div>
+    </section>
+
+    <!-- ==================== BOTTOM NAVIGATION ==================== -->
+    <nav class="bottom-nav" aria-label="Navegación principal">
+      <button class="nav-item active" data-view="feed" id="nav-feed">
+        <span class="nav-icon">⚡</span>
+        <span class="nav-label">Feed</span>
+      </button>
+      <button class="nav-item" data-view="library" id="nav-library">
+        <span class="nav-icon">🗂️</span>
+        <span class="nav-label">Mazos</span>
+      </button>
+      <button class="nav-item" data-view="progress" id="nav-progress">
+        <span class="nav-icon">🔥</span>
+        <span class="nav-label">Progreso</span>
+      </button>
+      <button class="nav-item" data-view="studio" id="nav-studio">
+        <span class="nav-icon">✨</span>
+        <span class="nav-label">Crear / IA</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== AI TUTOR BOTTOM SHEET ==================== -->
+  <div id="ai-sheet-backdrop" class="sheet-backdrop hidden">
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="ai-sheet-title">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div class="sheet-title-wrap">
+          <span class="ai-spark">✨</span>
+          <h2 id="ai-sheet-title">Tutor IA</h2>
+        </div>
+        <button class="icon-circle-btn" id="ai-sheet-close" aria-label="Cerrar">✕</button>
+      </div>
+
+      <div class="ai-quick-actions">
+        <button class="ai-chip" data-ai-mode="simple">💡 Explícalo simple</button>
+        <button class="ai-chip" data-ai-mode="example">🛠️ Dame un ejemplo</button>
+        <button class="ai-chip" data-ai-mode="mnemonic">🧠 Regla mental</button>
+        <button class="ai-chip" data-ai-mode="quiz">🎯 Hazme un quiz</button>
+      </div>
+
+      <div id="ai-sheet-response" class="ai-response-box">
+        <p class="ai-placeholder">Elige una acción rápida arriba o escribe tu duda abajo sobre esta tarjeta.</p>
+      </div>
+
+      <form id="ai-custom-form" class="ai-custom-form">
+        <input type="text" id="ai-custom-input" placeholder="Pregunta lo que no entiendas..." autocomplete="off" />
+        <button type="submit" class="btn-primary-sm">Enviar</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL GENERIC (New Area / Deck) ==================== -->
+  <div id="modal-backdrop" class="sheet-backdrop hidden">
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="sheet-header">
+        <h2 id="modal-title">Nuevo</h2>
+        <button class="icon-circle-btn" id="modal-close" aria-label="Cerrar">✕</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "RADAR FlashFeed — Anti-Scroll",
+  "short_name": "FlashFeed",
+  "description": "Sistema de Flashcards estilo Scroll con FSRS, clasificación por áreas de vida, progreso motivador y tutor IA.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%2309090b'/%3E%3Crect x='24' y='24' width='144' height='144' rx='32' fill='%2318181b' stroke='%2384cc16' stroke-width='6'/%3E%3Cpath d='M104 48L64 104h34l-10 40 40-56H94l10-40z' fill='%2384cc16'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

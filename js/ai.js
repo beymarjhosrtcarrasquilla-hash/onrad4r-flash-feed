@@ -1,0 +1,93 @@
+/**
+ * Integrated AI Tutor & Card Generator using Google Gemini REST API.
+ * Runs client-side using the user's own Gemini API key stored in localStorage.
+ */
+
+async function callGemini(apiKey, model, prompt, systemInstruction = '') {
+  if (!apiKey) {
+    throw new Error('NO_API_KEY');
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model || 'gemini-2.5-flash'
+  )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+
+  const body = {
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.45,
+      maxOutputTokens: 1024,
+    },
+  };
+
+  if (systemInstruction) {
+    body.systemInstruction = { parts: [{ text: systemInstruction }] };
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Gemini API (${res.status}): ${errText.slice(0, 180)}`);
+  }
+
+  const data = await res.json();
+  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) {
+    throw new Error('Respuesta vacía de Gemini.');
+  }
+  return text.trim();
+}
+
+export async function explainCardWithAI({ apiKey, model, card, areaName, deckName, mode = 'simple', customQuestion = '' }) {
+  const sys =
+    'Eres un tutor de aprendizaje de élite (estilo Professor Ka). Respondes en español claro, conciso, directo y fácil de recordar en el celular. Usa viñetas cortas y negritas clave.';
+
+  const modePrompts = {
+    simple: `Explica esta flashcard de forma ultra clara y sin rodeos (máximo 4 líneas).\nÁrea: ${areaName} / ${deckName}\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
+    example: `Dame un ejemplo práctico y concreto (o caso real / fragmento de código si aplica) para entender esta flashcard:\nÁrea: ${areaName} / ${deckName}\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
+    mnemonic: `Crea una regla mnemotécnica, analogía memorable o truco mental corto para nunca olvidar esta flashcard:\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
+    quiz: `Basado en esta flashcard, hazme 1 pregunta corta de aplicación (tipo caso real o pregunta trampa) para comprobar si de verdad lo entendí. Al final pon "💡 Pista:" sin regalar la respuesta completa.\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
+    custom: `Contexto de la flashcard (${areaName} / ${deckName}):\nPregunta: ${card.front}\nRespuesta: ${card.back}\n\nPregunta del estudiante: ${customQuestion}`,
+  };
+
+  const prompt = modePrompts[mode] || modePrompts.simple;
+  return callGemini(apiKey, model, prompt, sys);
+}
+
+export async function generateCardsWithAI({ apiKey, model, sourceText, areaName, deckName, count = 6 }) {
+  const sys =
+    'Eres un experto en diseño de flashcards atómicas para repetición espaciada (FSRS/Anki). Respondes ÚNICAMENTE con un JSON válido (un array de objetos), sin markdown ni texto extra.';
+
+  const prompt = `Genera ${count} flashcards atómicas de alta calidad en español para el área "${areaName}" y mazo "${deckName}" a partir del siguiente contenido o tema.
+Reglas:
+- Cada tarjeta debe evaluar UNA sola idea clara.
+- Usa tipo "basic" (front/back) o "cloze" (donde front tenga {{c1::dato clave}} y back tenga una nota breve de contexto).
+- Si hay fórmulas matemáticas, usa \\( ... \\).
+- Incluye 1 a 2 etiquetas cortas en minúsculas en "tags".
+
+Formato JSON exacto:
+[
+  {
+    "type": "basic",
+    "front": "...",
+    "back": "...",
+    "tags": ["concepto"]
+  }
+]
+
+Contenido / Tema:
+${sourceText}`;
+
+  const raw = await callGemini(apiKey, model, prompt, sys);
+  const cleaned = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+  const parsed = JSON.parse(cleaned);
+  if (!Array.isArray(parsed)) {
+    throw new Error('La IA no devolvió una lista de tarjetas.');
+  }
+  return parsed;
+}

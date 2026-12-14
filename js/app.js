@@ -1,0 +1,986 @@
+import { store, todayKey } from './store.js';
+import { buildFeedQueue, getMasteryLevel, Rating } from './fsrs.js';
+import { explainCardWithAI, generateCardsWithAI } from './ai.js';
+import {
+  parseAnkiBridgeMarkdown,
+  parseTsvOrCsv,
+  exportCardsToAnkiTsv,
+  downloadTextFile,
+} from './importer.js';
+
+// ==================== UI STATE ====================
+let currentView = 'feed';
+let feedFilter = { areaId: 'all', deckId: 'all', tag: 'all' };
+let selectedLibraryAreaId = null;
+let currentStudioTab = 'ai-gen';
+let activeAiCardId = null;
+let cardViewStartMs = Date.now();
+const revealedCardIds = new Set();
+const answeredQuizMap = new Map(); // cardId -> selectedOptionIndex
+
+// ==================== HELPERS ====================
+function escapeHtml(str = '') {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderMathAndFormatting(rawText = '') {
+  let html = escapeHtml(rawText);
+  // Inline code `...`
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+  // Bold **...**
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  // Italic *...*
+  html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+  // Render \( ... \) with KaTeX if loaded
+  if (window.katex) {
+    html = html.replace(/\\\((.+?)\\\)/g, (_, tex) => {
+      try {
+        const unescaped = tex
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&amp;/g, '&');
+        return window.katex.renderToString(unescaped, { throwOnError: false });
+      } catch {
+        return `\\(${tex}\\)`;
+      }
+    });
+  }
+  return html;
+}
+
+function renderClozeFront(rawText = '', isRevealed = false) {
+  let html = escapeHtml(rawText);
+  html = html.replace(/\{\{c\d+::(.+?)(?:::([^}]+))?\}\}/g, (_, answer, hint) => {
+    if (isRevealed) {
+      return `<span class="cloze-revealed">${renderMathAndFormatting(answer)}</span>`;
+    }
+    return `<span class="cloze-blank">${hint ? escapeHtml(hint) : '...'}</span>`;
+  });
+  // Also render math outside cloze
+  if (window.katex) {
+    html = html.replace(/\\\((.+?)\\\)/g, (_, tex) => {
+      try {
+        const unescaped = tex.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+        return window.katex.renderToString(unescaped, { throwOnError: false });
+      } catch {
+        return `\\(${tex}\\)`;
+      }
+    });
+  }
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  return html;
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+function speakText(text) {
+  if (!('speechSynthesis' in window)) {
+    showToast('Tu navegador no soporta lectura en voz.');
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const clean = text.replace(/\\\(.*?\\\)/g, 'fórmula').replace(/\{\{c\d+::(.*?)\}\}/g, '$1').replace(/[*_`]/g, '');
+  const utter = new SpeechSynthesisUtterance(clean);
+  utter.lang = 'es-ES';
+  utter.rate = 1.02;
+  window.speechSynthesis.speak(utter);
+}
+
+// ==================== NAVIGATION ====================
+function switchView(viewName) {
+  currentView = viewName;
+  document.querySelectorAll('.view').forEach((v) => v.classList.remove('view-active'));
+  document.getElementById(`view-${viewName}`).classList.add('view-active');
+
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.view === viewName);
+  });
+
+  if (viewName === 'feed') renderFeed();
+  if (viewName === 'library') renderLibrary();
+  if (viewName === 'progress') renderProgress();
+  if (viewName === 'studio') renderStudio();
+}
+
+// ==================== FEED ANTI-SCROLL ====================
+function renderFeedHud(dueCount) {
+  const streakInfo = store.getStreakInfo();
+  const goal = store.state.settings.dailyGoal || 25;
+  const pct = Math.min(100, Math.round((streakInfo.todayReviews / goal) * 100));
+
+  document.getElementById('hud-due-count').textContent = dueCount;
+  document.getElementById('hud-today-count').textContent = streakInfo.todayReviews;
+  document.getElementById('hud-goal-count').textContent = goal;
+  document.getElementById('hud-streak-days').textContent = streakInfo.streak;
+  document.getElementById('hud-progress-fill').style.width = `${pct}%`;
+
+  const pillsEl = document.getElementById('feed-area-pills');
+  const areas = store.state.areas;
+  const pillsHtml = [
+    `<button class="filter-pill ${feedFilter.areaId === 'all' && feedFilter.deckId === 'all' ? 'active' : ''}" data-area="all">🔥 Para ti</button>`,
+    ...areas.map((a) => {
+      const shortName = a.id === 'negocio' ? 'ON RAD4R' : a.name.split(/[\s,]+/)[0];
+      return `<button class="filter-pill ${feedFilter.areaId === a.id && feedFilter.deckId === 'all' ? 'active' : ''}" data-area="${a.id}">${a.icon} ${escapeHtml(shortName)}</button>`;
+    }),
+  ].join('');
+  pillsEl.innerHTML = pillsHtml;
+
+  pillsEl.querySelectorAll('.filter-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      feedFilter = { areaId: btn.dataset.area, deckId: 'all', tag: 'all' };
+      renderFeed();
+    });
+  });
+}
+
+function renderFeed() {
+  const { queue, dueCount, newCount } = buildFeedQueue(store.state.cards, {
+    ...feedFilter,
+    fsrs: store.fsrs,
+  });
+
+  renderFeedHud(dueCount + newCount);
+  const scroller = document.getElementById('feed-scroller');
+
+  if (queue.length === 0) {
+    scroller.innerHTML = `
+      <div class="feed-slide">
+        <div class="empty-state">
+          <div style="font-size:44px;margin-bottom:10px;">🎉</div>
+          <h2>¡No hay tarjetas en este filtro!</h2>
+          <p>Puedes cambiar de área arriba o generar tarjetas nuevas en segundos en <strong>Crear / IA</strong>.</p>
+          <button class="btn-primary" style="max-width:240px;margin:16px auto 0;" id="empty-go-studio">✨ Crear tarjetas ahora</button>
+        </div>
+      </div>`;
+    document.getElementById('empty-go-studio')?.addEventListener('click', () => switchView('studio'));
+    return;
+  }
+
+  scroller.innerHTML = queue.map((card, idx) => renderFeedSlide(card, idx)).join('');
+  cardViewStartMs = Date.now();
+  bindFeedEvents(scroller, queue);
+}
+
+function renderFeedSlide(card, idx) {
+  const area = store.getArea(card.areaId) || { name: 'General', icon: '📁', color: '#84cc16' };
+  const deck = store.getDeck(card.deckId) || { name: 'General', icon: '📚' };
+  const mastery = getMasteryLevel(card);
+  const masteryLabels = {
+    new: 'Nueva',
+    learning: 'Aprendiendo',
+    young: 'Joven',
+    mastered: 'Dominada',
+  };
+
+  const isRevealed = revealedCardIds.has(card.id);
+  const intervals = store.fsrs.previewAll(card);
+
+  const frontHtml =
+    card.type === 'cloze'
+      ? renderClozeFront(card.front, isRevealed)
+      : renderMathAndFormatting(card.front);
+
+  let quizHtml = '';
+  if (card.type === 'quiz' && Array.isArray(card.options)) {
+    const chosen = answeredQuizMap.get(card.id);
+    quizHtml = `<div class="quiz-options">
+      ${card.options
+        .map((opt, oi) => {
+          let cls = '';
+          if (chosen !== undefined) {
+            if (oi === card.correctIndex) cls = 'correct';
+            else if (oi === chosen) cls = 'wrong';
+          }
+          return `<button class="quiz-opt-btn ${cls}" data-quiz-card="${card.id}" data-opt="${oi}">${escapeHtml(opt)}</button>`;
+        })
+        .join('')}
+    </div>`;
+  }
+
+  const tagsHtml = (card.tags || []).map((t) => `<span class="tag-chip">#${escapeHtml(t)}</span>`).join('');
+
+  return `
+    <article class="feed-slide" data-card-id="${card.id}" data-slide-idx="${idx}">
+      <div class="slide-meta-row">
+        <div class="deck-breadcrumb" style="border-color: ${area.color}44">
+          <span>${area.icon}</span>
+          <span>${escapeHtml(deck.name)}</span>
+        </div>
+        <span class="mastery-badge mastery-${mastery}">${masteryLabels[mastery]}</span>
+      </div>
+
+      <div class="slide-stage">
+        <div class="flashcard-surface" data-reveal-card="${card.id}">
+          <div>
+            ${tagsHtml ? `<div class="card-tags-row">${tagsHtml}</div>` : ''}
+          </div>
+
+          <div class="card-front-wrap">
+            <div class="card-front-text">${frontHtml}</div>
+            ${quizHtml}
+          </div>
+
+          ${
+            isRevealed
+              ? `<div class="card-back-wrap">
+                   <div class="card-divider"></div>
+                   <div class="card-back-label">Respuesta / Nota</div>
+                   <div class="card-back-text">${renderMathAndFormatting(card.back || '✓ Completado')}</div>
+                 </div>`
+              : `<div class="tap-hint">Toca la tarjeta para revelar · Desliza ↑ para siguiente</div>`
+          }
+        </div>
+
+        <aside class="action-rail">
+          <button class="rail-btn ${card.favorite ? 'fav-active' : ''}" data-fav="${card.id}" title="Favorita">
+            <span class="rail-icon">${card.favorite ? '⭐' : '☆'}</span>
+            <span class="rail-label">Fav</span>
+          </button>
+          <button class="rail-btn" data-ai-open="${card.id}" title="Explicar con IA">
+            <span class="rail-icon">✨</span>
+            <span class="rail-label">IA</span>
+          </button>
+          <button class="rail-btn" data-speak="${card.id}" title="Leer en voz alta">
+            <span class="rail-icon">🔊</span>
+            <span class="rail-label">Audio</span>
+          </button>
+          <button class="rail-btn" data-delete-card="${card.id}" title="Eliminar tarjeta">
+            <span class="rail-icon">🗑️</span>
+            <span class="rail-label">Borrar</span>
+          </button>
+        </aside>
+      </div>
+
+      <div class="slide-dock">
+        ${
+          !isRevealed
+            ? `<button class="btn-reveal" data-reveal-btn="${card.id}">👁️ Mostrar respuesta</button>`
+            : `<div class="rating-grid">
+                 <button class="rate-btn rate-again" data-rate-card="${card.id}" data-rating="${Rating.Again}">
+                   <span class="rate-time">${intervals[Rating.Again].label}</span>
+                   <span class="rate-label">Otra vez</span>
+                 </button>
+                 <button class="rate-btn rate-hard" data-rate-card="${card.id}" data-rating="${Rating.Hard}">
+                   <span class="rate-time">${intervals[Rating.Hard].label}</span>
+                   <span class="rate-label">Difícil</span>
+                 </button>
+                 <button class="rate-btn rate-good" data-rate-card="${card.id}" data-rating="${Rating.Good}">
+                   <span class="rate-time">${intervals[Rating.Good].label}</span>
+                   <span class="rate-label">OK</span>
+                 </button>
+                 <button class="rate-btn rate-easy" data-rate-card="${card.id}" data-rating="${Rating.Easy}">
+                   <span class="rate-time">${intervals[Rating.Easy].label}</span>
+                   <span class="rate-label">Fácil</span>
+                 </button>
+               </div>
+               <button class="ai-bar-btn" data-ai-open="${card.id}">✨ Ayuda de la IA (explicación, ejemplo o quiz)</button>`
+        }
+      </div>
+    </article>`;
+}
+
+function bindFeedEvents(scroller, queue) {
+  const revealCard = (cardId) => {
+    if (revealedCardIds.has(cardId)) return;
+    revealedCardIds.add(cardId);
+    const slide = scroller.querySelector(`[data-card-id="${cardId}"]`);
+    const card = queue.find((c) => c.id === cardId);
+    if (slide && card) {
+      const idx = Number(slide.dataset.slideIdx);
+      slide.outerHTML = renderFeedSlide(card, idx);
+      bindSlideListeners(scroller.querySelector(`[data-card-id="${cardId}"]`), queue);
+    }
+  };
+
+  const bindSlideListeners = (slideEl) => {
+    if (!slideEl) return;
+
+    slideEl.querySelector('[data-reveal-card]')?.addEventListener('click', (e) => {
+      if (e.target.closest('.quiz-opt-btn')) return;
+      revealCard(slideEl.dataset.cardId);
+    });
+
+    slideEl.querySelector('[data-reveal-btn]')?.addEventListener('click', () => {
+      revealCard(slideEl.dataset.cardId);
+    });
+
+    slideEl.querySelectorAll('[data-quiz-card]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cid = btn.dataset.quizCard;
+        answeredQuizMap.set(cid, Number(btn.dataset.opt));
+        revealedCardIds.add(cid);
+        const card = queue.find((c) => c.id === cid);
+        const idx = Number(slideEl.dataset.slideIdx);
+        slideEl.outerHTML = renderFeedSlide(card, idx);
+        bindSlideListeners(scroller.querySelector(`[data-card-id="${cid}"]`));
+      });
+    });
+
+    slideEl.querySelector('[data-fav]')?.addEventListener('click', () => {
+      const cid = slideEl.dataset.cardId;
+      store.toggleFavorite(cid);
+      const card = store.state.cards.find((c) => c.id === cid);
+      const btn = slideEl.querySelector('[data-fav]');
+      btn.classList.toggle('fav-active', card.favorite);
+      btn.querySelector('.rail-icon').textContent = card.favorite ? '⭐' : '☆';
+    });
+
+    slideEl.querySelectorAll('[data-ai-open]').forEach((btn) => {
+      btn.addEventListener('click', () => openAiSheet(btn.dataset.aiOpen));
+    });
+
+    slideEl.querySelector('[data-speak]')?.addEventListener('click', () => {
+      const card = queue.find((c) => c.id === slideEl.dataset.cardId);
+      if (card) speakText(`${card.front}. ${revealedCardIds.has(card.id) ? card.back : ''}`);
+    });
+
+    slideEl.querySelector('[data-delete-card]')?.addEventListener('click', () => {
+      const cid = slideEl.dataset.cardId;
+      if (confirm('¿Eliminar esta flashcard?')) {
+        store.deleteCard(cid);
+        showToast('Tarjeta eliminada');
+        renderFeed();
+      }
+    });
+
+    slideEl.querySelectorAll('[data-rate-card]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cid = btn.dataset.rateCard;
+        const rating = Number(btn.dataset.rating);
+        const elapsed = Math.round((Date.now() - cardViewStartMs) / 1000);
+        const res = store.reviewCard(cid, rating, elapsed);
+        revealedCardIds.delete(cid);
+        answeredQuizMap.delete(cid);
+        cardViewStartMs = Date.now();
+
+        if (res) {
+          showToast(`Programada ${res.label} · +${rating >= 3 ? 15 : 8} XP`);
+        }
+
+        const nextSlide = slideEl.nextElementSibling;
+        if (store.state.settings.autoScrollOnRate && nextSlide) {
+          nextSlide.scrollIntoView({ behavior: 'smooth' });
+          // Refresh HUD counters without wiping scroll position
+          const { dueCount } = buildFeedQueue(store.state.cards, { ...feedFilter, fsrs: store.fsrs });
+          renderFeedHud(dueCount);
+        } else {
+          renderFeed();
+        }
+      });
+    });
+  };
+
+  scroller.querySelectorAll('.feed-slide').forEach(bindSlideListeners);
+}
+
+// ==================== LIBRARY VIEW ====================
+function renderLibrary() {
+  const container = document.getElementById('library-content');
+
+  if (selectedLibraryAreaId) {
+    const area = store.getArea(selectedLibraryAreaId);
+    if (!area) {
+      selectedLibraryAreaId = null;
+      renderLibrary();
+      return;
+    }
+    const decks = store.state.decks.filter((d) => d.areaId === area.id);
+    container.innerHTML = `
+      <button class="back-link-btn" id="lib-back-btn">← Todas las áreas</button>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <div>
+          <h2 style="margin:0;font-size:19px;">${area.icon} ${escapeHtml(area.name)}</h2>
+          <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-muted);">${escapeHtml(area.description || '')}</p>
+        </div>
+        <button class="icon-btn" id="btn-new-deck">+ Mazo</button>
+      </div>
+      <button class="btn-primary" style="margin-bottom:16px;" id="btn-study-area">⚡ Estudiar área en Feed</button>
+      ${
+        decks.length === 0
+          ? `<p class="empty-state">Aún no hay mazos en esta área.</p>`
+          : decks
+              .map((d) => {
+                const st = store.getDeckStats(d.id);
+                return `
+                  <div class="deck-row-card">
+                    <div class="deck-row-info">
+                      <h3>${d.icon} ${escapeHtml(d.name)}</h3>
+                      <p>${st.pending} pendientes · ${st.total} totales · ${st.mastered} dominadas</p>
+                    </div>
+                    <button class="btn-primary-sm" data-study-deck="${d.id}">Estudiar</button>
+                  </div>`;
+              })
+              .join('')
+      }
+    `;
+
+    document.getElementById('lib-back-btn').addEventListener('click', () => {
+      selectedLibraryAreaId = null;
+      renderLibrary();
+    });
+    document.getElementById('btn-study-area').addEventListener('click', () => {
+      feedFilter = { areaId: area.id, deckId: 'all', tag: 'all' };
+      switchView('feed');
+    });
+    document.getElementById('btn-new-deck').addEventListener('click', () => openNewDeckModal(area.id));
+    container.querySelectorAll('[data-study-deck]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        feedFilter = { areaId: area.id, deckId: btn.dataset.studyDeck, tag: 'all' };
+        switchView('feed');
+      });
+    });
+    return;
+  }
+
+  container.innerHTML = `
+    <div class="areas-grid">
+      ${store.state.areas
+        .map((area) => {
+          const st = store.getAreaStats(area.id);
+          return `
+            <div class="area-folder-card" data-open-area="${area.id}">
+              <div class="folder-top-accent" style="background:${area.color}"></div>
+              <div class="folder-header">
+                <span class="folder-icon">${area.icon}</span>
+                <span class="folder-pending-pill">Pend: ${st.pending}</span>
+              </div>
+              <h3 class="folder-name">${escapeHtml(area.name)}</h3>
+              <div class="folder-meta">${st.total} ${st.total === 1 ? 'tarjeta' : 'tarjetas'} · ${st.masteryPct}% dom.</div>
+              <div class="mini-bar-track">
+                <div class="mini-bar-fill" style="width:${st.masteryPct}%;background:${area.color}"></div>
+              </div>
+            </div>`;
+        })
+        .join('')}
+    </div>`;
+
+  container.querySelectorAll('[data-open-area]').forEach((card) => {
+    card.addEventListener('click', () => {
+      selectedLibraryAreaId = card.dataset.openArea;
+      renderLibrary();
+    });
+  });
+}
+
+// ==================== PROGRESS VIEW ====================
+function renderProgress() {
+  const info = store.getStreakInfo();
+  document.getElementById('progress-level-badge').textContent = `Nv. ${info.level} · ${info.xpInLevel}/150 XP`;
+
+  // Build 70-day heatmap (5 rows x 14 cols)
+  const heatCells = [];
+  const today = new Date();
+  for (let i = 69; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    const k = todayKey(d);
+    const rev = store.state.dailyStats[k]?.reviews || 0;
+    let lvl = '';
+    if (rev >= 25) lvl = 'heat-4';
+    else if (rev >= 12) lvl = 'heat-3';
+    else if (rev >= 5) lvl = 'heat-2';
+    else if (rev >= 1) lvl = 'heat-1';
+    heatCells.push(`<div class="heat-cell ${lvl}" title="${k}: ${rev} tarjetas"></div>`);
+  }
+
+  const areaBars = store.state.areas
+    .map((a) => {
+      const st = store.getAreaStats(a.id);
+      return `
+        <div style="margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px;">
+            <span>${a.icon} ${escapeHtml(a.name)}</span>
+            <span style="color:var(--text-muted)">${st.mastered}/${st.total} dominadas</span>
+          </div>
+          <div class="mini-bar-track" style="height:7px;">
+            <div class="mini-bar-fill" style="width:${st.masteryPct}%;background:${a.color}"></div>
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  document.getElementById('progress-content').innerHTML = `
+    <div class="stat-card">
+      <div class="stat-card-title"><span>⚡ Racha activa</span><span>Meta: ${store.state.settings.dailyGoal}/día</span></div>
+      <div class="streak-big"><strong>${info.streak}</strong><span>${info.streak === 1 ? 'día seguido' : 'días seguidos'}</span></div>
+      <div class="week-bolts">
+        ${info.last7
+          .map(
+            (d) => `
+              <div class="bolt-day">
+                <div class="bolt-box ${d.active ? 'active' : ''} ${d.isToday ? 'today' : ''}">⚡</div>
+                <span class="bolt-label">${d.label}</span>
+              </div>`
+          )
+          .join('')}
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-box">
+        <span class="kpi-val">${info.todayMinutesSaved}m</span>
+        <span class="kpi-lbl">Rescatado hoy</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-val">${info.totalMinutesSaved}m</span>
+        <span class="kpi-lbl">Total anti-scroll</span>
+      </div>
+      <div class="kpi-box">
+        <span class="kpi-val">${info.retentionRate}%</span>
+        <span class="kpi-lbl">Retención</span>
+      </div>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-card-title"><span>🔥 Mapa de calor (70 días)</span><span>${store.state.cards.length} tarjetas</span></div>
+      <div class="heatmap-grid">${heatCells.join('')}</div>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-card-title"><span>🧠 Dominio por área de vida</span></div>
+      ${areaBars}
+    </div>`;
+}
+
+// ==================== STUDIO VIEW (AI GEN, MANUAL, IMPORT, CONFIG) ====================
+function areaAndDeckSelects(prefix) {
+  const areas = store.state.areas;
+  const firstArea = areas[0]?.id || 'personal';
+  const decks = store.state.decks.filter((d) => d.areaId === firstArea);
+
+  return `
+    <div class="form-group">
+      <label class="form-label">Área de vida</label>
+      <select class="form-select" id="${prefix}-area">
+        ${areas.map((a) => `<option value="${a.id}">${a.icon} ${escapeHtml(a.name)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Mazo</label>
+      <select class="form-select" id="${prefix}-deck">
+        ${decks.map((d) => `<option value="${d.id}">${d.icon} ${escapeHtml(d.name)}</option>`).join('')}
+      </select>
+    </div>`;
+}
+
+function bindAreaDeckCascade(prefix) {
+  const areaSel = document.getElementById(`${prefix}-area`);
+  const deckSel = document.getElementById(`${prefix}-deck`);
+  if (!areaSel || !deckSel) return;
+  areaSel.addEventListener('change', () => {
+    const decks = store.state.decks.filter((d) => d.areaId === areaSel.value);
+    deckSel.innerHTML = decks.map((d) => `<option value="${d.id}">${d.icon} ${escapeHtml(d.name)}</option>`).join('');
+  });
+}
+
+function renderStudio() {
+  document.querySelectorAll('.studio-tab').forEach((t) => {
+    t.classList.toggle('active', t.dataset.tab === currentStudioTab);
+  });
+
+  const body = document.getElementById('studio-body');
+
+  if (currentStudioTab === 'ai-gen') {
+    body.innerHTML = `
+      ${areaAndDeckSelects('ai-gen')}
+      <div class="form-group">
+        <label class="form-label">Pega tus apuntes, texto, artículo o escribe un tema</label>
+        <textarea class="form-textarea" id="ai-gen-text" placeholder="Ej: Resumen de la clase de Cálculo, lista de phrasal verbs, o puntos clave de ventas..."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Cantidad aproximada de tarjetas</label>
+        <select class="form-select" id="ai-gen-count">
+          <option value="5">5 tarjetas rápidas</option>
+          <option value="8" selected>8 tarjetas</option>
+          <option value="12">12 tarjetas</option>
+        </select>
+      </div>
+      <button class="btn-primary" id="btn-run-ai-gen">✨ Generar y agregar al Feed</button>
+      <p style="font-size:12px;color:var(--text-muted);margin-top:10px;">
+        Requiere tu Gemini API Key configurada en <strong>⚙️ Config</strong> (capa gratuita disponible en Google AI Studio).
+      </p>`;
+    bindAreaDeckCascade('ai-gen');
+
+    document.getElementById('btn-run-ai-gen').addEventListener('click', async () => {
+      const apiKey = store.state.settings.geminiApiKey;
+      if (!apiKey) {
+        showToast('Configura primero tu Gemini API Key en ⚙️ Config');
+        currentStudioTab = 'settings';
+        renderStudio();
+        return;
+      }
+      const sourceText = document.getElementById('ai-gen-text').value.trim();
+      if (!sourceText) return showToast('Escribe o pega algún contenido primero.');
+      const areaId = document.getElementById('ai-gen-area').value;
+      const deckId = document.getElementById('ai-gen-deck').value;
+      const count = Number(document.getElementById('ai-gen-count').value);
+      const areaName = store.getArea(areaId)?.name || 'General';
+      const deckName = store.getDeck(deckId)?.name || 'General';
+
+      const btn = document.getElementById('btn-run-ai-gen');
+      btn.disabled = true;
+      btn.textContent = '⏳ Generando tarjetas con IA...';
+
+      try {
+        const cards = await generateCardsWithAI({
+          apiKey,
+          model: store.state.settings.geminiModel,
+          sourceText,
+          areaName,
+          deckName,
+          count,
+        });
+        const added = store.addCards(cards.map((c) => ({ ...c, areaId, deckId })));
+        showToast(`✨ ${added} tarjetas creadas en ${deckName}`);
+        feedFilter = { areaId, deckId, tag: 'all' };
+        switchView('feed');
+      } catch (err) {
+        showToast(`Error IA: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✨ Generar y agregar al Feed';
+      }
+    });
+  } else if (currentStudioTab === 'manual') {
+    body.innerHTML = `
+      ${areaAndDeckSelects('man')}
+      <div class="form-group">
+        <label class="form-label">Tipo</label>
+        <select class="form-select" id="man-type">
+          <option value="basic">Pregunta / Respuesta (Q&A)</option>
+          <option value="cloze">Cloze (usa {{c1::dato}})</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Frente / Pregunta (soporta LaTeX \\( ... \\))</label>
+        <textarea class="form-textarea" id="man-front" placeholder="Ej: ¿Qué representa \\(\\Delta x\\)?"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Reverso / Explicación</label>
+        <textarea class="form-textarea" id="man-back" placeholder="El cambio real de la variable independiente."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Etiquetas (separadas por coma)</label>
+        <input class="form-input" id="man-tags" placeholder="formula, examen" />
+      </div>
+      <button class="btn-primary" id="btn-save-manual">Guardar tarjeta</button>`;
+    bindAreaDeckCascade('man');
+
+    document.getElementById('btn-save-manual').addEventListener('click', () => {
+      const front = document.getElementById('man-front').value.trim();
+      const back = document.getElementById('man-back').value.trim();
+      if (!front) return showToast('El frente no puede estar vacío.');
+      const areaId = document.getElementById('man-area').value;
+      const deckId = document.getElementById('man-deck').value;
+      const type = document.getElementById('man-type').value;
+      const tags = document
+        .getElementById('man-tags')
+        .value.split(',')
+        .map((t) => t.trim().replace(/^#/, ''))
+        .filter(Boolean);
+
+      store.addCards([{ areaId, deckId, type, front, back, tags }]);
+      document.getElementById('man-front').value = '';
+      document.getElementById('man-back').value = '';
+      showToast('Tarjeta guardada en tu mazo ✓');
+    });
+  } else if (currentStudioTab === 'import') {
+    body.innerHTML = `
+      ${areaAndDeckSelects('imp')}
+      <div class="form-group">
+        <label class="form-label">Pega Markdown (formato Q? / c? de anki_bridge) o TSV/CSV de Anki</label>
+        <textarea class="form-textarea" id="imp-text" placeholder="Q? Pregunta aquí\nRespuesta aquí\n\nc? La capital de Colombia es {{c1::Bogotá}}."></textarea>
+      </div>
+      <button class="btn-primary" id="btn-run-import" style="margin-bottom:10px;">📥 Importar texto</button>
+      <div class="form-group" style="margin-top:16px;">
+        <label class="form-label">O sube archivo (.md, .txt, .tsv, .csv, .json de respaldo)</label>
+        <input type="file" id="imp-file" accept=".md,.txt,.tsv,.csv,.json" class="form-input" />
+      </div>
+      <hr style="border-color:var(--border);margin:18px 0;" />
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <button class="btn-secondary" id="btn-export-anki">📤 Exportar Anki (.tsv)</button>
+        <button class="btn-secondary" id="btn-export-json">💾 Respaldo (.json)</button>
+      </div>`;
+    bindAreaDeckCascade('imp');
+
+    document.getElementById('btn-run-import').addEventListener('click', () => {
+      const text = document.getElementById('imp-text').value.trim();
+      if (!text) return showToast('Pega contenido para importar.');
+      const areaId = document.getElementById('imp-area').value;
+      const deckId = document.getElementById('imp-deck').value;
+      const isTsv = text.includes('\t') && !text.includes('Q?');
+      const parsed = isTsv
+        ? parseTsvOrCsv(text, areaId, deckId)
+        : parseAnkiBridgeMarkdown(text, areaId, deckId);
+      if (parsed.length === 0) return showToast('No se detectaron tarjetas válidas.');
+      store.addCards(parsed);
+      document.getElementById('imp-text').value = '';
+      showToast(`📥 ${parsed.length} tarjetas importadas`);
+    });
+
+    document.getElementById('imp-file').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const text = await file.text();
+      if (file.name.endsWith('.json')) {
+        try {
+          store.importFullBackup(JSON.parse(text));
+          showToast('Respaldo JSON restaurado ✓');
+        } catch (err) {
+          showToast(err.message);
+        }
+        return;
+      }
+      const areaId = document.getElementById('imp-area').value;
+      const deckId = document.getElementById('imp-deck').value;
+      const parsed =
+        file.name.endsWith('.tsv') || file.name.endsWith('.csv')
+          ? parseTsvOrCsv(text, areaId, deckId)
+          : parseAnkiBridgeMarkdown(text, areaId, deckId);
+      if (parsed.length === 0) return showToast('No se encontraron tarjetas en el archivo.');
+      store.addCards(parsed);
+      showToast(`📥 ${parsed.length} tarjetas importadas desde ${file.name}`);
+    });
+
+    document.getElementById('btn-export-anki').addEventListener('click', () => {
+      const tsv = exportCardsToAnkiTsv(store.state.cards, store.state.areas, store.state.decks);
+      downloadTextFile(`flashfeed_anki_${todayKey()}.tsv`, tsv);
+      showToast('Archivo .tsv listo para Anki / Flashka');
+    });
+
+    document.getElementById('btn-export-json').addEventListener('click', () => {
+      downloadTextFile(
+        `flashfeed_backup_${todayKey()}.json`,
+        JSON.stringify(store.state, null, 2),
+        'application/json'
+      );
+      showToast('Respaldo JSON descargado');
+    });
+  } else if (currentStudioTab === 'settings') {
+    const s = store.state.settings;
+    body.innerHTML = `
+      <div class="form-group">
+        <label class="form-label">Gemini API Key (para Tutor IA y Generador)</label>
+        <input type="password" class="form-input" id="cfg-gemini-key" value="${escapeHtml(s.geminiApiKey || '')}" placeholder="AIza..." />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Modelo Gemini</label>
+        <select class="form-select" id="cfg-gemini-model">
+          <option value="gemini-2.5-flash" ${s.geminiModel === 'gemini-2.5-flash' ? 'selected' : ''}>gemini-2.5-flash (Rápido)</option>
+          <option value="gemini-2.5-pro" ${s.geminiModel === 'gemini-2.5-pro' ? 'selected' : ''}>gemini-2.5-pro (Profundo)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Meta diaria de tarjetas</label>
+        <input type="number" class="form-input" id="cfg-daily-goal" value="${s.dailyGoal}" min="5" max="200" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Retención objetivo FSRS (0.80 – 0.95)</label>
+        <input type="number" step="0.01" min="0.8" max="0.97" class="form-input" id="cfg-retention" value="${s.requestRetention}" />
+      </div>
+      <div class="form-group" style="display:flex;align-items:center;justify-content:space-between;">
+        <span class="form-label" style="margin:0;">Auto-scroll al calificar tarjeta</span>
+        <input type="checkbox" id="cfg-autoscroll" ${s.autoScrollOnRate ? 'checked' : ''} style="width:20px;height:20px;" />
+      </div>
+      <button class="btn-primary" id="btn-save-cfg" style="margin-bottom:14px;">Guardar configuración</button>
+      <button class="btn-secondary" id="btn-reset-seed" style="color:#fca5a5;">Restaurar mazos de ejemplo</button>`;
+
+    document.getElementById('btn-save-cfg').addEventListener('click', () => {
+      store.updateSettings({
+        geminiApiKey: document.getElementById('cfg-gemini-key').value.trim(),
+        geminiModel: document.getElementById('cfg-gemini-model').value,
+        dailyGoal: Math.max(5, Number(document.getElementById('cfg-daily-goal').value) || 25),
+        requestRetention: Math.min(0.97, Math.max(0.8, Number(document.getElementById('cfg-retention').value) || 0.9)),
+        autoScrollOnRate: document.getElementById('cfg-autoscroll').checked,
+      });
+      showToast('Configuración guardada ✓');
+    });
+
+    document.getElementById('btn-reset-seed').addEventListener('click', () => {
+      if (confirm('¿Restaurar los datos iniciales de ejemplo?')) {
+        store.resetToSeed();
+        showToast('Datos restaurados');
+        switchView('feed');
+      }
+    });
+  }
+}
+
+// ==================== AI TUTOR SHEET ====================
+function openAiSheet(cardId) {
+  activeAiCardId = cardId;
+  document.getElementById('ai-sheet-response').innerHTML =
+    '<p class="ai-placeholder">Elige una acción rápida arriba o escribe tu duda abajo sobre esta tarjeta.</p>';
+  document.getElementById('ai-sheet-backdrop').classList.remove('hidden');
+}
+
+async function runAiTutor(mode, customQuestion = '') {
+  const card = store.state.cards.find((c) => c.id === activeAiCardId);
+  if (!card) return;
+  const respBox = document.getElementById('ai-sheet-response');
+  const apiKey = store.state.settings.geminiApiKey;
+
+  if (!apiKey) {
+    respBox.innerHTML =
+      '⚠️ <strong>Falta tu Gemini API Key.</strong><br><br>Ve a <strong>Crear / IA → ⚙️ Config</strong> y pega tu clave gratuita de Google AI Studio para activar el tutor en vivo.';
+    return;
+  }
+
+  respBox.innerHTML = '✨ Pensando explicación...';
+  try {
+    const areaName = store.getArea(card.areaId)?.name || 'General';
+    const deckName = store.getDeck(card.deckId)?.name || 'General';
+    const text = await explainCardWithAI({
+      apiKey,
+      model: store.state.settings.geminiModel,
+      card,
+      areaName,
+      deckName,
+      mode,
+      customQuestion,
+    });
+    respBox.innerHTML = renderMathAndFormatting(text);
+  } catch (err) {
+    respBox.textContent = `Error: ${err.message}`;
+  }
+}
+
+// ==================== MODALS (NEW AREA / DECK) ====================
+function openModal(title, bodyHtml) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').innerHTML = bodyHtml;
+  document.getElementById('modal-backdrop').classList.remove('hidden');
+}
+
+function closeModal() {
+  document.getElementById('modal-backdrop').classList.add('hidden');
+}
+
+function openNewAreaModal() {
+  openModal(
+    'Nueva Área de Vida',
+    `
+    <div class="form-group">
+      <label class="form-label">Nombre</label>
+      <input class="form-input" id="new-area-name" placeholder="Ej: Finanzas, Salud, Música..." />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Emoji / Icono</label>
+      <input class="form-input" id="new-area-icon" value="✨" maxlength="4" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Color</label>
+      <input type="color" class="form-input" id="new-area-color" value="#38bdf8" style="height:44px;padding:4px;" />
+    </div>
+    <button class="btn-primary" id="save-new-area">Crear Área</button>`
+  );
+  document.getElementById('save-new-area').addEventListener('click', () => {
+    const name = document.getElementById('new-area-name').value.trim();
+    if (!name) return;
+    store.addArea({
+      name,
+      icon: document.getElementById('new-area-icon').value.trim() || '📁',
+      color: document.getElementById('new-area-color').value,
+    });
+    closeModal();
+    renderLibrary();
+    showToast('Área creada ✓');
+  });
+}
+
+function openNewDeckModal(areaId) {
+  openModal(
+    'Nuevo Mazo',
+    `
+    <div class="form-group">
+      <label class="form-label">Nombre del mazo</label>
+      <input class="form-input" id="new-deck-name" placeholder="Ej: Ecuaciones Diferenciales" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Emoji</label>
+      <input class="form-input" id="new-deck-icon" value="📚" maxlength="4" />
+    </div>
+    <button class="btn-primary" id="save-new-deck">Crear Mazo</button>`
+  );
+  document.getElementById('save-new-deck').addEventListener('click', () => {
+    const name = document.getElementById('new-deck-name').value.trim();
+    if (!name) return;
+    store.addDeck({
+      areaId,
+      name,
+      icon: document.getElementById('new-deck-icon').value.trim() || '📚',
+    });
+    closeModal();
+    renderLibrary();
+    showToast('Mazo creado ✓');
+  });
+}
+
+// ==================== BOOTSTRAP ====================
+function init() {
+  // Bottom nav
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+
+  document.getElementById('hud-streak-btn').addEventListener('click', () => switchView('progress'));
+  document.getElementById('btn-new-area').addEventListener('click', openNewAreaModal);
+
+  // Studio tabs
+  document.querySelectorAll('.studio-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      currentStudioTab = tab.dataset.tab;
+      renderStudio();
+    });
+  });
+
+  // AI sheet
+  document.getElementById('ai-sheet-close').addEventListener('click', () => {
+    document.getElementById('ai-sheet-backdrop').classList.add('hidden');
+  });
+  document.getElementById('ai-sheet-backdrop').addEventListener('click', (e) => {
+    if (e.target.id === 'ai-sheet-backdrop') {
+      document.getElementById('ai-sheet-backdrop').classList.add('hidden');
+    }
+  });
+  document.querySelectorAll('[data-ai-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => runAiTutor(btn.dataset.aiMode));
+  });
+  document.getElementById('ai-custom-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = document.getElementById('ai-custom-input');
+    const q = input.value.trim();
+    if (!q) return;
+    input.value = '';
+    runAiTutor('custom', q);
+  });
+
+  // Generic modal
+  document.getElementById('modal-close').addEventListener('click', closeModal);
+  document.getElementById('modal-backdrop').addEventListener('click', (e) => {
+    if (e.target.id === 'modal-backdrop') closeModal();
+  });
+
+  // Service Worker
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  // Initial render (wait briefly if KaTeX defer script is still loading)
+  renderFeed();
+  window.addEventListener('load', () => renderFeed());
+}
+
+init();
