@@ -1076,8 +1076,11 @@ function renderStudio() {
         <span class="form-label" style="margin:0;">Auto-scroll al calificar tarjeta</span>
         <input type="checkbox" id="cfg-autoscroll" ${s.autoScrollOnRate ? 'checked' : ''} style="width:20px;height:20px;" />
       </div>
-      <button class="btn-primary" id="btn-save-cfg" style="margin-bottom:14px;">Guardar configuración</button>
-      <button class="btn-secondary" id="btn-reset-seed" style="color:#fca5a5;">Restaurar mazos de ejemplo</button>`;
+      <button class="btn-primary" id="btn-save-cfg" style="margin-bottom:10px;">Guardar configuración</button>
+      <button class="btn-secondary" id="btn-test-ai" style="margin-bottom:10px;">Probar conexión IA ahora</button>
+      <div id="cfg-test-result" style="font-size:12px;color:var(--text-muted);margin-bottom:12px;"></div>
+      <button class="btn-secondary" id="btn-reset-seed" style="color:#fca5a5;">Restaurar mazos de ejemplo</button>
+      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v10</p>`;
 
     document.getElementById('btn-save-cfg').addEventListener('click', () => {
       store.updateSettings({
@@ -1088,6 +1091,32 @@ function renderStudio() {
         autoScrollOnRate: document.getElementById('cfg-autoscroll').checked,
       });
       showToast('Configuración guardada');
+    });
+
+    document.getElementById('btn-test-ai').addEventListener('click', async () => {
+      const key = document.getElementById('cfg-gemini-key').value.trim();
+      const out = document.getElementById('cfg-test-result');
+      if (!key) {
+        out.textContent = 'Pega primero tu API Key arriba.';
+        return;
+      }
+      store.updateSettings({ geminiApiKey: key });
+      out.textContent = 'Probando conexión...';
+      try {
+        const txt = await explainCardWithAI({
+          apiKey: key,
+          model: store.state.settings.geminiModel,
+          card: { front: 'Di solo: Conexión exitosa', back: '' },
+          areaName: 'Test',
+          deckName: 'Test',
+          mode: 'simple',
+        });
+        out.style.color = '#84cc16';
+        out.textContent = `OK: ${txt.slice(0, 120)}`;
+      } catch (err) {
+        out.style.color = '#fca5a5';
+        out.textContent = err.message;
+      }
     });
 
     document.getElementById('btn-reset-seed').addEventListener('click', () => {

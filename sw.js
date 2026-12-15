@@ -1,4 +1,4 @@
-const CACHE_NAME = 'flashfeed-v9';
+const CACHE_NAME = 'flashfeed-v10';
 const ASSETS = [
   './',
   './index.html',
@@ -33,9 +33,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== location.origin) return;
 
-  // Network-first so updates are always coherent; fallback to cache when offline
+  // Network-first bypassing HTTP cache so updates apply immediately
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-store' })
       .then((res) => {
         if (res.ok) {
           const clone = res.clone();

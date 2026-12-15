@@ -40,25 +40,33 @@ async function callLLM(apiKey, model, prompt, systemInstruction = '') {
 
   // 2. OpenRouter (sk-or-...)
   if (cleanKey.startsWith('sk-or-')) {
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${cleanKey}`,
-      },
-      body: JSON.stringify({
-        model: 'openrouter/free',
-        messages: [
-          ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.45,
-        max_tokens: 1024,
-      }),
-    });
+    const callOR = (orModel) =>
+      fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cleanKey}`,
+          'HTTP-Referer': window.location.origin,
+          'X-Title': 'RADAR FlashFeed',
+        },
+        body: JSON.stringify({
+          model: orModel,
+          messages: [
+            ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
+            { role: 'user', content: prompt },
+          ],
+          temperature: 0.45,
+          max_tokens: 1024,
+        }),
+      });
+
+    let res = await callOR('openrouter/free');
+    if (!res.ok && res.status !== 401 && res.status !== 403) {
+      res = await callOR('google/gemma-4-31b-it:free');
+    }
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`OpenRouter API (${res.status}): ${errText.slice(0, 180)}`);
+      throw new Error(`OpenRouter API (${res.status}): ${errText.slice(0, 220)}`);
     }
     const data = await res.json();
     const text = data?.choices?.[0]?.message?.content;
