@@ -19,6 +19,7 @@ let currentStudioTab = 'ai-gen';
 let activeAiCardId = null;
 let activeSketchCardId = null;
 let sketchPad = null;
+let heatmapMonthOffset = 0;
 let cardViewStartMs = Date.now();
 const revealedCardIds = new Set();
 const hintMap = new Map(); // cardId -> hint text
@@ -668,12 +669,24 @@ function renderProgress() {
   const info = store.getStreakInfo();
   document.getElementById('progress-level-badge').textContent = `Nv. ${info.level} · ${info.xpInLevel}/150 XP`;
 
-  // Build 70-day heatmap (5 rows x 14 cols)
+  // Build Monthly Calendar Heatmap
+  const targetMonth = new Date();
+  targetMonth.setDate(1);
+  targetMonth.setMonth(targetMonth.getMonth() + heatmapMonthOffset);
+  const year = targetMonth.getFullYear();
+  const month = targetMonth.getMonth();
+  const monthLabel = targetMonth.toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  // Monday=0 .. Sunday=6
+  const startOffset = (new Date(year, month, 1).getDay() + 6) % 7;
+  const todayStr = todayKey(new Date());
+
   const heatCells = [];
-  const today = new Date();
-  for (let i = 69; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
+  for (let i = 0; i < startOffset; i++) {
+    heatCells.push('<div class="heat-cell heat-empty"></div>');
+  }
+  for (let day = 1; day <= daysInMonth; day++) {
+    const d = new Date(year, month, day);
     const k = todayKey(d);
     const rev = store.state.dailyStats[k]?.reviews || 0;
     let lvl = '';
@@ -681,7 +694,8 @@ function renderProgress() {
     else if (rev >= 12) lvl = 'heat-3';
     else if (rev >= 5) lvl = 'heat-2';
     else if (rev >= 1) lvl = 'heat-1';
-    heatCells.push(`<div class="heat-cell ${lvl}" title="${k}: ${rev} tarjetas"></div>`);
+    const isToday = k === todayStr ? 'heat-today' : '';
+    heatCells.push(`<div class="heat-cell ${lvl} ${isToday}" title="${k}: ${rev} tarjetas">${day}</div>`);
   }
 
   const areaBars = store.state.areas
@@ -790,7 +804,15 @@ function renderProgress() {
     </div>
 
     <div class="stat-card">
-      <div class="stat-card-title"><span>${icon('flame', { size: 15 })} Mapa de calor (70 días)</span><span>${store.state.cards.length} tarjetas</span></div>
+      <div class="stat-card-title">
+        <span>${icon('flame', { size: 15 })} Mapa de calor</span>
+        <div class="heatmap-nav">
+          <button class="heatmap-month-btn" id="heat-prev" aria-label="Mes anterior">‹</button>
+          <span style="text-transform:capitalize;font-size:12px;color:var(--text);">${escapeHtml(monthLabel)}</span>
+          <button class="heatmap-month-btn" id="heat-next" aria-label="Mes siguiente" ${heatmapMonthOffset >= 0 ? 'disabled style="opacity:0.35;"' : ''}>›</button>
+        </div>
+      </div>
+      <div class="heatmap-weekdays"><span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
       <div class="heatmap-grid">${heatCells.join('')}</div>
     </div>
 
@@ -798,6 +820,17 @@ function renderProgress() {
       <div class="stat-card-title"><span>${icon('brain', { size: 15 })} Dominio por área de vida</span></div>
       ${areaBars}
     </div>`;
+
+  document.getElementById('heat-prev')?.addEventListener('click', () => {
+    heatmapMonthOffset -= 1;
+    renderProgress();
+  });
+  document.getElementById('heat-next')?.addEventListener('click', () => {
+    if (heatmapMonthOffset < 0) {
+      heatmapMonthOffset += 1;
+      renderProgress();
+    }
+  });
 }
 
 // ==================== STUDIO VIEW (AI GEN, MANUAL, IMPORT, CONFIG) ====================
@@ -1018,10 +1051,10 @@ function renderStudio() {
     const s = store.state.settings;
     body.innerHTML = `
       <div class="form-group">
-        <label class="form-label">Gemini API Key (para Tutor IA, Pistas y Generador)</label>
-        <input type="password" class="form-input" id="cfg-gemini-key" value="${escapeHtml(s.geminiApiKey || '')}" placeholder="AIza..." />
+        <label class="form-label">API Key de IA (Groq gratis, Gemini u OpenRouter)</label>
+        <input type="password" class="form-input" id="cfg-gemini-key" value="${escapeHtml(s.geminiApiKey || '')}" placeholder="gsk_... o AIza... o sk-or-..." />
         <p style="font-size:11.5px;color:var(--text-muted);margin:6px 0 0;">
-          Gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent);">aistudio.google.com/apikey</a> (se guarda solo en tu navegador).
+          Recomendado (gratis y sin errores de Google Cloud): <a href="https://console.groq.com/keys" target="_blank" rel="noopener" style="color:var(--accent);">console.groq.com/keys</a> (clave <code>gsk_...</code>).
         </p>
       </div>
       <div class="form-group">

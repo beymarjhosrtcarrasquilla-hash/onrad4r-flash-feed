@@ -3,12 +3,70 @@
  * Runs client-side using the user's own Gemini API key stored in localStorage.
  */
 
-async function callGemini(apiKey, model, prompt, systemInstruction = '') {
+async function callLLM(apiKey, model, prompt, systemInstruction = '') {
   if (!apiKey) {
     throw new Error('NO_API_KEY');
   }
 
   const cleanKey = apiKey.trim();
+
+  // 1. Groq (free, fast, browser CORS friendly, gsk_...)
+  if (cleanKey.startsWith('gsk_')) {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cleanKey}`,
+      },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages: [
+          ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
+          { role: 'user', content: prompt },
+        ],
+        temperature: 0.45,
+        max_tokens: 1024,
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Groq API (${res.status}): ${errText.slice(0, 180)}`);
+    }
+    const data = await res.json();
+    const text = data?.choices?.[0]?.message?.content;
+    if (!text) throw new Error('Respuesta vacía de Groq.');
+    return text.trim();
+  }
+
+  // 2. OpenRouter (sk-or-...)
+  if (cleanKey.startsWith('sk-or-')) {
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cleanKey}`,
+      },
+      body: JSON.stringify({
+        model: 'google/gemini-2.0-flash-exp:free',
+        messages: [
+          ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
+          { role: 'user', content: prompt },
+        ],
+        temperature: 0.45,
+        max_tokens: 1024,
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`OpenRouter API (${res.status}): ${errText.slice(0, 180)}`);
+    }
+    const data = await res.json();
+    const text = data?.choices?.[0]?.message?.content;
+    if (!text) throw new Error('Respuesta vacía de OpenRouter.');
+    return text.trim();
+  }
+
+  // 3. Google Gemini (AIza... or AQ....)
   const modelId = encodeURIComponent(model || 'gemini-2.5-flash');
 
   const body = {
@@ -33,7 +91,6 @@ async function callGemini(apiKey, model, prompt, systemInstruction = '') {
     body: JSON.stringify(body),
   });
 
-  // Some AQ. keys issued via Google Cloud / AI Studio are Vertex Express keys
   if (!res.ok && (res.status === 400 || res.status === 401) && cleanKey.startsWith('AQ.')) {
     const endpoint2 = `https://aiplatform.googleapis.com/v1/publishers/google/models/${modelId}:generateContent?key=${encodeURIComponent(cleanKey)}`;
     res = await fetch(endpoint2, {
