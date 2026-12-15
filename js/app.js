@@ -1201,7 +1201,7 @@ function renderStudio() {
       <button class="btn-secondary" id="btn-test-ai" style="margin-bottom:10px;">Probar conexión IA ahora</button>
       <div id="cfg-test-result" style="font-size:12px;color:var(--text-muted);margin-bottom:12px;"></div>
       <button class="btn-secondary" id="btn-reset-seed" style="color:#fca5a5;">Restaurar mazos de ejemplo</button>
-      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v20</p>`;
+      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v21</p>`;
 
     document.getElementById('btn-save-cfg').addEventListener('click', () => {
       store.updateSettings({
@@ -1316,19 +1316,44 @@ function sanitizeMermaidCode(code = '') {
 }
 
 async function fetchWikiImage(query) {
-  const searchWiki = async (lang) => {
-    const url = `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=4&prop=pageimages|extracts&piprop=thumbnail&pithumbsize=640&exintro=1&explaintext=1&exsentences=1&format=json&origin=*`;
+  const isBadVisual = (name = '') => /portrait|headshot|signature|flag_of|coat_of_arms|map_of|bronze|statue|bust_of|charles_|isaac_newton/i.test(name);
+
+  const searchCommons = async (q) => {
+    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q)}&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json&origin=*`;
     const res = await fetch(url);
     if (!res.ok) return null;
     const data = await res.json();
     const pages = Object.values(data?.query?.pages || {});
-    const withImg = pages.find((pg) => pg.thumbnail?.source);
+    for (const pg of pages) {
+      const info = pg.imageinfo?.[0];
+      if (!info?.thumburl) continue;
+      if (/audio|video|pdf/i.test(info.mime || '')) continue;
+      if (isBadVisual(pg.title)) continue;
+      const cleanTitle = (pg.title || '').replace(/^File:/i, '').replace(/\.[^.]+$/, '').replace(/_/g, ' ');
+      return { url: info.thumburl, title: cleanTitle, extract: 'Diagrama / ilustración visual (Wikimedia Commons)' };
+    }
+    return null;
+  };
+
+  const searchWiki = async (lang) => {
+    const url = `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=5&prop=pageimages|extracts&piprop=thumbnail&pithumbsize=640&exintro=1&explaintext=1&exsentences=1&format=json&origin=*`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const pages = Object.values(data?.query?.pages || {});
+    const withImg = pages.find((pg) => pg.thumbnail?.source && !isBadVisual(pg.thumbnail.source));
     return withImg
       ? { url: withImg.thumbnail.source, title: withImg.title, extract: (withImg.extract || '').trim() }
       : null;
   };
+
   try {
-    return (await searchWiki('es')) || (await searchWiki('en'));
+    return (
+      (await searchCommons(`${query} diagram OR chart OR graph`)) ||
+      (await searchCommons(query)) ||
+      (await searchWiki('es')) ||
+      (await searchWiki('en'))
+    );
   } catch {
     return null;
   }
