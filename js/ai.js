@@ -135,13 +135,13 @@ export async function explainCardWithAI({ apiKey, model, card, areaName, deckNam
   };
 
   const prompt = modePrompts[mode] || modePrompts.simple;
-  return callGemini(apiKey, model, prompt, sys);
+  return callLLM(apiKey, model, prompt, sys);
 }
 
 export async function generateHintWithAI({ apiKey, model, card }) {
   const sys = 'Eres un tutor socrático. Das pistas de 1 sola línea sin revelar la respuesta directa.';
   const prompt = `Dame una pista corta (máximo 15 palabras) para ayudar al estudiante a recordar la respuesta sin decirla directamente.\nPregunta: ${card.front}\nRespuesta: ${card.back}`;
-  return callGemini(apiKey, model, prompt, sys);
+  return callLLM(apiKey, model, prompt, sys);
 }
 
 export async function generateCardsWithAI({ apiKey, model, sourceText, areaName, deckName, count = 6 }) {
@@ -168,7 +168,7 @@ Formato JSON exacto:
 Contenido / Tema:
 ${sourceText}`;
 
-  const raw = await callGemini(apiKey, model, prompt, sys);
+  const raw = await callLLM(apiKey, model, prompt, sys);
   const cleaned = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
   const parsed = JSON.parse(cleaned);
   if (!Array.isArray(parsed)) {
