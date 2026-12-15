@@ -33,11 +33,13 @@
               <strong id="hud-due-count">0</strong> pendientes
             </span>
             <span class="counter-pill counter-muted" title="Repasadas hoy">
-              ✓ <strong id="hud-today-count">0</strong>/<span id="hud-goal-count">25</span>
+              <svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+              <strong id="hud-today-count">0</strong>/<span id="hud-goal-count">25</span>
             </span>
           </div>
           <div class="hud-streak-badge" id="hud-streak-btn" title="Racha activa">
-            ⚡ <strong id="hud-streak-days">0</strong>d
+            <svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            <strong id="hud-streak-days">0</strong>d
           </div>
         </div>
         <div class="hud-progress-track">
@@ -60,7 +62,10 @@
           <h1 class="page-title">Biblioteca</h1>
           <p class="page-subtitle">Clasificación por áreas de vida y mazos</p>
         </div>
-        <button class="icon-btn" id="btn-new-area" title="Nueva Área">+ Área</button>
+        <button class="icon-btn" id="btn-new-area" title="Nueva Área">
+          <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          Área
+        </button>
       </header>
 
       <div class="library-content" id="library-content">
@@ -93,10 +98,22 @@
       </header>
 
       <div class="studio-tabs" id="studio-tabs">
-        <button class="studio-tab active" data-tab="ai-gen">✨ Generar IA</button>
-        <button class="studio-tab" data-tab="manual">➕ Manual</button>
-        <button class="studio-tab" data-tab="import">📥 Importar</button>
-        <button class="studio-tab" data-tab="settings">⚙️ Config</button>
+        <button class="studio-tab active" data-tab="ai-gen">
+          <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+          Generar IA
+        </button>
+        <button class="studio-tab" data-tab="manual">
+          <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          Manual
+        </button>
+        <button class="studio-tab" data-tab="import">
+          <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+          Importar
+        </button>
+        <button class="studio-tab" data-tab="settings">
+          <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          Config
+        </button>
       </div>
 
       <div class="studio-body" id="studio-body">
@@ -107,19 +124,19 @@
     <!-- ==================== BOTTOM NAVIGATION ==================== -->
     <nav class="bottom-nav" aria-label="Navegación principal">
       <button class="nav-item active" data-view="feed" id="nav-feed">
-        <span class="nav-icon">⚡</span>
+        <span class="nav-icon"><svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>
         <span class="nav-label">Feed</span>
       </button>
       <button class="nav-item" data-view="library" id="nav-library">
-        <span class="nav-icon">🗂️</span>
+        <span class="nav-icon"><svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg></span>
         <span class="nav-label">Mazos</span>
       </button>
       <button class="nav-item" data-view="progress" id="nav-progress">
-        <span class="nav-icon">🔥</span>
+        <span class="nav-icon"><svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg></span>
         <span class="nav-label">Progreso</span>
       </button>
       <button class="nav-item" data-view="studio" id="nav-studio">
-        <span class="nav-icon">✨</span>
+        <span class="nav-icon"><svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg></span>
         <span class="nav-label">Crear / IA</span>
       </button>
     </nav>
@@ -131,17 +148,19 @@
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <div class="sheet-title-wrap">
-          <span class="ai-spark">✨</span>
+          <span class="ai-spark"><svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg></span>
           <h2 id="ai-sheet-title">Tutor IA</h2>
         </div>
-        <button class="icon-circle-btn" id="ai-sheet-close" aria-label="Cerrar">✕</button>
+        <button class="icon-circle-btn" id="ai-sheet-close" aria-label="Cerrar">
+          <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
 
       <div class="ai-quick-actions">
-        <button class="ai-chip" data-ai-mode="simple">💡 Explícalo simple</button>
-        <button class="ai-chip" data-ai-mode="example">🛠️ Dame un ejemplo</button>
-        <button class="ai-chip" data-ai-mode="mnemonic">🧠 Regla mental</button>
-        <button class="ai-chip" data-ai-mode="quiz">🎯 Hazme un quiz</button>
+        <button class="ai-chip" data-ai-mode="simple">Explícalo simple</button>
+        <button class="ai-chip" data-ai-mode="example">Dame un ejemplo</button>
+        <button class="ai-chip" data-ai-mode="mnemonic">Regla mental</button>
+        <button class="ai-chip" data-ai-mode="quiz">Hazme un quiz</button>
       </div>
 
       <div id="ai-sheet-response" class="ai-response-box">
@@ -160,7 +179,9 @@
     <div class="modal-card" role="dialog" aria-modal="true">
       <div class="sheet-header">
         <h2 id="modal-title">Nuevo</h2>
-        <button class="icon-circle-btn" id="modal-close" aria-label="Cerrar">✕</button>
+        <button class="icon-circle-btn" id="modal-close" aria-label="Cerrar">
+          <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
       <div id="modal-body"></div>
     </div>

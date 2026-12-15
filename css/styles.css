@@ -618,8 +618,30 @@ body {
   margin-bottom: 8px;
 }
 
+.ui-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.icon-btn,
+.studio-tab,
+.icon-circle-btn,
+.nav-icon,
+.folder-icon,
+.stat-card-title > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
 .folder-icon {
-  font-size: 26px;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
 }
 
 .folder-pending-pill {

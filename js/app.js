@@ -1,6 +1,7 @@
 import { store, todayKey } from './store.js';
 import { buildFeedQueue, getMasteryLevel, Rating } from './fsrs.js';
 import { explainCardWithAI, generateCardsWithAI } from './ai.js';
+import { icon } from './icons.js';
 import {
   parseAnkiBridgeMarkdown,
   parseTsvOrCsv,
@@ -128,10 +129,10 @@ function renderFeedHud(dueCount) {
   const pillsEl = document.getElementById('feed-area-pills');
   const areas = store.state.areas;
   const pillsHtml = [
-    `<button class="filter-pill ${feedFilter.areaId === 'all' && feedFilter.deckId === 'all' ? 'active' : ''}" data-area="all">🔥 Para ti</button>`,
+    `<button class="filter-pill ${feedFilter.areaId === 'all' && feedFilter.deckId === 'all' ? 'active' : ''}" data-area="all">${icon('flame', { size: 14 })} Para ti</button>`,
     ...areas.map((a) => {
       const shortName = a.id === 'negocio' ? 'ON RAD4R' : a.name.split(/[\s,]+/)[0];
-      return `<button class="filter-pill ${feedFilter.areaId === a.id && feedFilter.deckId === 'all' ? 'active' : ''}" data-area="${a.id}">${a.icon} ${escapeHtml(shortName)}</button>`;
+      return `<button class="filter-pill ${feedFilter.areaId === a.id && feedFilter.deckId === 'all' ? 'active' : ''}" data-area="${a.id}">${icon(a.icon, { size: 14 })} ${escapeHtml(shortName)}</button>`;
     }),
   ].join('');
   pillsEl.innerHTML = pillsHtml;
@@ -157,10 +158,10 @@ function renderFeed() {
     scroller.innerHTML = `
       <div class="feed-slide">
         <div class="empty-state">
-          <div style="font-size:44px;margin-bottom:10px;">🎉</div>
+          <div style="margin-bottom:12px;color:var(--accent);">${icon('check', { size: 42 })}</div>
           <h2>¡No hay tarjetas en este filtro!</h2>
           <p>Puedes cambiar de área arriba o generar tarjetas nuevas en segundos en <strong>Crear / IA</strong>.</p>
-          <button class="btn-primary" style="max-width:240px;margin:16px auto 0;" id="empty-go-studio">✨ Crear tarjetas ahora</button>
+          <button class="btn-primary" style="max-width:240px;margin:16px auto 0;display:inline-flex;align-items:center;justify-content:center;gap:8px;" id="empty-go-studio">${icon('sparkles', { size: 16 })} Crear tarjetas ahora</button>
         </div>
       </div>`;
     document.getElementById('empty-go-studio')?.addEventListener('click', () => switchView('studio'));
@@ -173,8 +174,8 @@ function renderFeed() {
 }
 
 function renderFeedSlide(card, idx) {
-  const area = store.getArea(card.areaId) || { name: 'General', icon: '📁', color: '#84cc16' };
-  const deck = store.getDeck(card.deckId) || { name: 'General', icon: '📚' };
+  const area = store.getArea(card.areaId) || { name: 'General', icon: 'folder', color: '#84cc16' };
+  const deck = store.getDeck(card.deckId) || { name: 'General', icon: 'book' };
   const mastery = getMasteryLevel(card);
   const masteryLabels = {
     new: 'Nueva',
@@ -214,7 +215,7 @@ function renderFeedSlide(card, idx) {
     <article class="feed-slide" data-card-id="${card.id}" data-slide-idx="${idx}">
       <div class="slide-meta-row">
         <div class="deck-breadcrumb" style="border-color: ${area.color}44">
-          <span>${area.icon}</span>
+          <span style="color:${area.color};display:inline-flex;">${icon(area.icon, { size: 14 })}</span>
           <span>${escapeHtml(deck.name)}</span>
         </div>
         <span class="mastery-badge mastery-${mastery}">${masteryLabels[mastery]}</span>
@@ -236,7 +237,7 @@ function renderFeedSlide(card, idx) {
               ? `<div class="card-back-wrap">
                    <div class="card-divider"></div>
                    <div class="card-back-label">Respuesta / Nota</div>
-                   <div class="card-back-text">${renderMathAndFormatting(card.back || '✓ Completado')}</div>
+                   <div class="card-back-text">${renderMathAndFormatting(card.back || 'Completado')}</div>
                  </div>`
               : `<div class="tap-hint">Toca la tarjeta para revelar · Desliza ↑ para siguiente</div>`
           }
@@ -244,19 +245,19 @@ function renderFeedSlide(card, idx) {
 
         <aside class="action-rail">
           <button class="rail-btn ${card.favorite ? 'fav-active' : ''}" data-fav="${card.id}" title="Favorita">
-            <span class="rail-icon">${card.favorite ? '⭐' : '☆'}</span>
+            <span class="rail-icon">${icon('star', { size: 18, filled: card.favorite })}</span>
             <span class="rail-label">Fav</span>
           </button>
           <button class="rail-btn" data-ai-open="${card.id}" title="Explicar con IA">
-            <span class="rail-icon">✨</span>
+            <span class="rail-icon">${icon('sparkles', { size: 18 })}</span>
             <span class="rail-label">IA</span>
           </button>
           <button class="rail-btn" data-speak="${card.id}" title="Leer en voz alta">
-            <span class="rail-icon">🔊</span>
+            <span class="rail-icon">${icon('volume', { size: 18 })}</span>
             <span class="rail-label">Audio</span>
           </button>
           <button class="rail-btn" data-delete-card="${card.id}" title="Eliminar tarjeta">
-            <span class="rail-icon">🗑️</span>
+            <span class="rail-icon">${icon('trash', { size: 18 })}</span>
             <span class="rail-label">Borrar</span>
           </button>
         </aside>
@@ -265,7 +266,7 @@ function renderFeedSlide(card, idx) {
       <div class="slide-dock">
         ${
           !isRevealed
-            ? `<button class="btn-reveal" data-reveal-btn="${card.id}">👁️ Mostrar respuesta</button>`
+            ? `<button class="btn-reveal" data-reveal-btn="${card.id}">${icon('eye', { size: 18 })} Mostrar respuesta</button>`
             : `<div class="rating-grid">
                  <button class="rate-btn rate-again" data-rate-card="${card.id}" data-rating="${Rating.Again}">
                    <span class="rate-time">${intervals[Rating.Again].label}</span>
@@ -284,7 +285,7 @@ function renderFeedSlide(card, idx) {
                    <span class="rate-label">Fácil</span>
                  </button>
                </div>
-               <button class="ai-bar-btn" data-ai-open="${card.id}">✨ Ayuda de la IA (explicación, ejemplo o quiz)</button>`
+               <button class="ai-bar-btn" data-ai-open="${card.id}">${icon('sparkles', { size: 15 })} Ayuda de la IA (explicación, ejemplo o quiz)</button>`
         }
       </div>
     </article>`;
@@ -334,7 +335,7 @@ function bindFeedEvents(scroller, queue) {
       const card = store.state.cards.find((c) => c.id === cid);
       const btn = slideEl.querySelector('[data-fav]');
       btn.classList.toggle('fav-active', card.favorite);
-      btn.querySelector('.rail-icon').textContent = card.favorite ? '⭐' : '☆';
+      btn.querySelector('.rail-icon').innerHTML = icon('star', { size: 18, filled: card.favorite });
     });
 
     slideEl.querySelectorAll('[data-ai-open]').forEach((btn) => {
@@ -373,8 +374,8 @@ function bindFeedEvents(scroller, queue) {
         if (store.state.settings.autoScrollOnRate && nextSlide) {
           nextSlide.scrollIntoView({ behavior: 'smooth' });
           // Refresh HUD counters without wiping scroll position
-          const { dueCount } = buildFeedQueue(store.state.cards, { ...feedFilter, fsrs: store.fsrs });
-          renderFeedHud(dueCount);
+          const { dueCount, newCount } = buildFeedQueue(store.state.cards, { ...feedFilter, fsrs: store.fsrs });
+          renderFeedHud(dueCount + newCount);
         } else {
           renderFeed();
         }
@@ -398,15 +399,15 @@ function renderLibrary() {
     }
     const decks = store.state.decks.filter((d) => d.areaId === area.id);
     container.innerHTML = `
-      <button class="back-link-btn" id="lib-back-btn">← Todas las áreas</button>
+      <button class="back-link-btn" id="lib-back-btn">${icon('arrowLeft', { size: 15 })} Todas las áreas</button>
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
         <div>
-          <h2 style="margin:0;font-size:19px;">${area.icon} ${escapeHtml(area.name)}</h2>
+          <h2 style="margin:0;font-size:19px;display:flex;align-items:center;gap:8px;"><span style="color:${area.color};display:inline-flex;">${icon(area.icon, { size: 20 })}</span> ${escapeHtml(area.name)}</h2>
           <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-muted);">${escapeHtml(area.description || '')}</p>
         </div>
-        <button class="icon-btn" id="btn-new-deck">+ Mazo</button>
+        <button class="icon-btn" id="btn-new-deck">${icon('plus', { size: 14 })} Mazo</button>
       </div>
-      <button class="btn-primary" style="margin-bottom:16px;" id="btn-study-area">⚡ Estudiar área en Feed</button>
+      <button class="btn-primary" style="margin-bottom:16px;display:flex;align-items:center;justify-content:center;gap:8px;" id="btn-study-area">${icon('zap', { size: 16 })} Estudiar área en Feed</button>
       ${
         decks.length === 0
           ? `<p class="empty-state">Aún no hay mazos en esta área.</p>`
@@ -416,7 +417,7 @@ function renderLibrary() {
                 return `
                   <div class="deck-row-card">
                     <div class="deck-row-info">
-                      <h3>${d.icon} ${escapeHtml(d.name)}</h3>
+                      <h3 style="display:flex;align-items:center;gap:7px;"><span style="color:${area.color};display:inline-flex;">${icon(d.icon, { size: 16 })}</span> ${escapeHtml(d.name)}</h3>
                       <p>${st.pending} pendientes · ${st.total} totales · ${st.mastered} dominadas</p>
                     </div>
                     <button class="btn-primary-sm" data-study-deck="${d.id}">Estudiar</button>
@@ -453,7 +454,7 @@ function renderLibrary() {
             <div class="area-folder-card" data-open-area="${area.id}">
               <div class="folder-top-accent" style="background:${area.color}"></div>
               <div class="folder-header">
-                <span class="folder-icon">${area.icon}</span>
+                <span class="folder-icon" style="color:${area.color}">${icon(area.icon, { size: 20 })}</span>
                 <span class="folder-pending-pill">Pend: ${st.pending}</span>
               </div>
               <h3 class="folder-name">${escapeHtml(area.name)}</h3>
@@ -501,7 +502,7 @@ function renderProgress() {
       return `
         <div style="margin-bottom:12px;">
           <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px;">
-            <span>${a.icon} ${escapeHtml(a.name)}</span>
+            <span style="display:inline-flex;align-items:center;gap:6px;"><span style="color:${a.color};display:inline-flex;">${icon(a.icon, { size: 15 })}</span> ${escapeHtml(a.name)}</span>
             <span style="color:var(--text-muted)">${st.mastered}/${st.total} dominadas</span>
           </div>
           <div class="mini-bar-track" style="height:7px;">
@@ -513,14 +514,14 @@ function renderProgress() {
 
   document.getElementById('progress-content').innerHTML = `
     <div class="stat-card">
-      <div class="stat-card-title"><span>⚡ Racha activa</span><span>Meta: ${store.state.settings.dailyGoal}/día</span></div>
+      <div class="stat-card-title"><span>${icon('zap', { size: 15 })} Racha activa</span><span>Meta: ${store.state.settings.dailyGoal}/día</span></div>
       <div class="streak-big"><strong>${info.streak}</strong><span>${info.streak === 1 ? 'día seguido' : 'días seguidos'}</span></div>
       <div class="week-bolts">
         ${info.last7
           .map(
             (d) => `
               <div class="bolt-day">
-                <div class="bolt-box ${d.active ? 'active' : ''} ${d.isToday ? 'today' : ''}">⚡</div>
+                <div class="bolt-box ${d.active ? 'active' : ''} ${d.isToday ? 'today' : ''}">${icon('zap', { size: 16 })}</div>
                 <span class="bolt-label">${d.label}</span>
               </div>`
           )
@@ -544,12 +545,12 @@ function renderProgress() {
     </div>
 
     <div class="stat-card">
-      <div class="stat-card-title"><span>🔥 Mapa de calor (70 días)</span><span>${store.state.cards.length} tarjetas</span></div>
+      <div class="stat-card-title"><span>${icon('flame', { size: 15 })} Mapa de calor (70 días)</span><span>${store.state.cards.length} tarjetas</span></div>
       <div class="heatmap-grid">${heatCells.join('')}</div>
     </div>
 
     <div class="stat-card">
-      <div class="stat-card-title"><span>🧠 Dominio por área de vida</span></div>
+      <div class="stat-card-title"><span>${icon('brain', { size: 15 })} Dominio por área de vida</span></div>
       ${areaBars}
     </div>`;
 }
@@ -564,13 +565,13 @@ function areaAndDeckSelects(prefix) {
     <div class="form-group">
       <label class="form-label">Área de vida</label>
       <select class="form-select" id="${prefix}-area">
-        ${areas.map((a) => `<option value="${a.id}">${a.icon} ${escapeHtml(a.name)}</option>`).join('')}
+        ${areas.map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('')}
       </select>
     </div>
     <div class="form-group">
       <label class="form-label">Mazo</label>
       <select class="form-select" id="${prefix}-deck">
-        ${decks.map((d) => `<option value="${d.id}">${d.icon} ${escapeHtml(d.name)}</option>`).join('')}
+        ${decks.map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('')}
       </select>
     </div>`;
 }
@@ -581,7 +582,7 @@ function bindAreaDeckCascade(prefix) {
   if (!areaSel || !deckSel) return;
   areaSel.addEventListener('change', () => {
     const decks = store.state.decks.filter((d) => d.areaId === areaSel.value);
-    deckSel.innerHTML = decks.map((d) => `<option value="${d.id}">${d.icon} ${escapeHtml(d.name)}</option>`).join('');
+    deckSel.innerHTML = decks.map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('');
   });
 }
 
@@ -607,16 +608,16 @@ function renderStudio() {
           <option value="12">12 tarjetas</option>
         </select>
       </div>
-      <button class="btn-primary" id="btn-run-ai-gen">✨ Generar y agregar al Feed</button>
+      <button class="btn-primary" id="btn-run-ai-gen" style="display:flex;align-items:center;justify-content:center;gap:8px;">${icon('sparkles', { size: 16 })} Generar y agregar al Feed</button>
       <p style="font-size:12px;color:var(--text-muted);margin-top:10px;">
-        Requiere tu Gemini API Key configurada en <strong>⚙️ Config</strong> (capa gratuita disponible en Google AI Studio).
+        Requiere tu Gemini API Key configurada en <strong>Config</strong> (capa gratuita disponible en Google AI Studio).
       </p>`;
     bindAreaDeckCascade('ai-gen');
 
     document.getElementById('btn-run-ai-gen').addEventListener('click', async () => {
       const apiKey = store.state.settings.geminiApiKey;
       if (!apiKey) {
-        showToast('Configura primero tu Gemini API Key en ⚙️ Config');
+        showToast('Configura primero tu Gemini API Key en Config');
         currentStudioTab = 'settings';
         renderStudio();
         return;
@@ -631,7 +632,7 @@ function renderStudio() {
 
       const btn = document.getElementById('btn-run-ai-gen');
       btn.disabled = true;
-      btn.textContent = '⏳ Generando tarjetas con IA...';
+      btn.textContent = 'Generando tarjetas con IA...';
 
       try {
         const cards = await generateCardsWithAI({
@@ -643,14 +644,14 @@ function renderStudio() {
           count,
         });
         const added = store.addCards(cards.map((c) => ({ ...c, areaId, deckId })));
-        showToast(`✨ ${added} tarjetas creadas en ${deckName}`);
+        showToast(`${added} tarjetas creadas en ${deckName}`);
         feedFilter = { areaId, deckId, tag: 'all' };
         switchView('feed');
       } catch (err) {
         showToast(`Error IA: ${err.message}`);
       } finally {
         btn.disabled = false;
-        btn.textContent = '✨ Generar y agregar al Feed';
+        btn.innerHTML = `${icon('sparkles', { size: 16 })} Generar y agregar al Feed`;
       }
     });
   } else if (currentStudioTab === 'manual') {
@@ -694,7 +695,7 @@ function renderStudio() {
       store.addCards([{ areaId, deckId, type, front, back, tags }]);
       document.getElementById('man-front').value = '';
       document.getElementById('man-back').value = '';
-      showToast('Tarjeta guardada en tu mazo ✓');
+      showToast('Tarjeta guardada en tu mazo');
     });
   } else if (currentStudioTab === 'import') {
     body.innerHTML = `
@@ -703,15 +704,15 @@ function renderStudio() {
         <label class="form-label">Pega Markdown (formato Q? / c? de anki_bridge) o TSV/CSV de Anki</label>
         <textarea class="form-textarea" id="imp-text" placeholder="Q? Pregunta aquí\nRespuesta aquí\n\nc? La capital de Colombia es {{c1::Bogotá}}."></textarea>
       </div>
-      <button class="btn-primary" id="btn-run-import" style="margin-bottom:10px;">📥 Importar texto</button>
+      <button class="btn-primary" id="btn-run-import" style="margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:8px;">${icon('download', { size: 16 })} Importar texto</button>
       <div class="form-group" style="margin-top:16px;">
         <label class="form-label">O sube archivo (.md, .txt, .tsv, .csv, .json de respaldo)</label>
         <input type="file" id="imp-file" accept=".md,.txt,.tsv,.csv,.json" class="form-input" />
       </div>
       <hr style="border-color:var(--border);margin:18px 0;" />
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        <button class="btn-secondary" id="btn-export-anki">📤 Exportar Anki (.tsv)</button>
-        <button class="btn-secondary" id="btn-export-json">💾 Respaldo (.json)</button>
+        <button class="btn-secondary" id="btn-export-anki" style="display:flex;align-items:center;justify-content:center;gap:6px;">${icon('upload', { size: 15 })} Exportar Anki (.tsv)</button>
+        <button class="btn-secondary" id="btn-export-json" style="display:flex;align-items:center;justify-content:center;gap:6px;">${icon('database', { size: 15 })} Respaldo (.json)</button>
       </div>`;
     bindAreaDeckCascade('imp');
 
@@ -727,7 +728,7 @@ function renderStudio() {
       if (parsed.length === 0) return showToast('No se detectaron tarjetas válidas.');
       store.addCards(parsed);
       document.getElementById('imp-text').value = '';
-      showToast(`📥 ${parsed.length} tarjetas importadas`);
+      showToast(`${parsed.length} tarjetas importadas`);
     });
 
     document.getElementById('imp-file').addEventListener('change', async (e) => {
@@ -737,7 +738,7 @@ function renderStudio() {
       if (file.name.endsWith('.json')) {
         try {
           store.importFullBackup(JSON.parse(text));
-          showToast('Respaldo JSON restaurado ✓');
+          showToast('Respaldo JSON restaurado');
         } catch (err) {
           showToast(err.message);
         }
@@ -751,7 +752,7 @@ function renderStudio() {
           : parseAnkiBridgeMarkdown(text, areaId, deckId);
       if (parsed.length === 0) return showToast('No se encontraron tarjetas en el archivo.');
       store.addCards(parsed);
-      showToast(`📥 ${parsed.length} tarjetas importadas desde ${file.name}`);
+      showToast(`${parsed.length} tarjetas importadas desde ${file.name}`);
     });
 
     document.getElementById('btn-export-anki').addEventListener('click', () => {
@@ -805,7 +806,7 @@ function renderStudio() {
         requestRetention: Math.min(0.97, Math.max(0.8, Number(document.getElementById('cfg-retention').value) || 0.9)),
         autoScrollOnRate: document.getElementById('cfg-autoscroll').checked,
       });
-      showToast('Configuración guardada ✓');
+      showToast('Configuración guardada');
     });
 
     document.getElementById('btn-reset-seed').addEventListener('click', () => {
@@ -834,11 +835,11 @@ async function runAiTutor(mode, customQuestion = '') {
 
   if (!apiKey) {
     respBox.innerHTML =
-      '⚠️ <strong>Falta tu Gemini API Key.</strong><br><br>Ve a <strong>Crear / IA → ⚙️ Config</strong> y pega tu clave gratuita de Google AI Studio para activar el tutor en vivo.';
+      '<strong>Falta tu Gemini API Key.</strong><br><br>Ve a <strong>Crear / IA → Config</strong> y pega tu clave gratuita de Google AI Studio para activar el tutor en vivo.';
     return;
   }
 
-  respBox.innerHTML = '✨ Pensando explicación...';
+  respBox.innerHTML = 'Generando explicación...';
   try {
     const areaName = store.getArea(card.areaId)?.name || 'General';
     const deckName = store.getDeck(card.deckId)?.name || 'General';

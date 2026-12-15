@@ -11,48 +11,48 @@ export const SEED_AREAS = [
   {
     id: 'ingenieria',
     name: 'Ingeniería en Sistemas',
-    icon: '🎓',
+    icon: 'graduation',
     color: '#84cc16', // Lime
     description: 'Cálculo, Física, Programación y materias de carrera',
   },
   {
     id: 'tech',
     name: 'Tech, Código & IA',
-    icon: '⚡',
+    icon: 'cpu',
     color: '#38bdf8', // Sky
     description: 'Arquitectura, JavaScript, Linux, prompts y sistemas',
   },
   {
     id: 'ingles',
     name: 'Inglés & Idiomas',
-    icon: '🌎',
+    icon: 'globe',
     color: '#f59e0b', // Amber
     description: 'Phrasal verbs, vocabulario técnico y expresiones reales',
   },
   {
     id: 'negocio',
     name: 'ON RAD4R & Ventas',
-    icon: '🚀',
+    icon: 'rocket',
     color: '#f43f5e', // Coral
     description: 'Oferta, objeciones, catálogo, métricas y marca',
   },
   {
     id: 'personal',
     name: 'Vida & Modelos Mentales',
-    icon: '🧠',
+    icon: 'brain',
     color: '#10b981', // Emerald
     description: 'Hábitos, psicología, foco y aprendizajes clave',
   },
 ];
 
 export const SEED_DECKS = [
-  { id: 'calc-integral', areaId: 'ingenieria', name: 'Cálculo Integral', icon: '📐' },
-  { id: 'fisica-1', areaId: 'ingenieria', name: 'Física 1', icon: '🍎' },
-  { id: 'prog-java', areaId: 'ingenieria', name: 'Programación 1 (Java)', icon: '☕' },
-  { id: 'web-arch', areaId: 'tech', name: 'Arquitectura & Web', icon: '🧩' },
-  { id: 'ingles-tech', areaId: 'ingles', name: 'Inglés Práctico', icon: '💬' },
-  { id: 'onrad4r-core', areaId: 'negocio', name: 'Estrategia ON RAD4R', icon: '🎯' },
-  { id: 'mental-models', areaId: 'personal', name: 'Modelos Mentales', icon: '⚡' },
+  { id: 'calc-integral', areaId: 'ingenieria', name: 'Cálculo Integral', icon: 'sigma' },
+  { id: 'fisica-1', areaId: 'ingenieria', name: 'Física 1', icon: 'atom' },
+  { id: 'prog-java', areaId: 'ingenieria', name: 'Programación 1 (Java)', icon: 'code' },
+  { id: 'web-arch', areaId: 'tech', name: 'Arquitectura & Web', icon: 'layers' },
+  { id: 'ingles-tech', areaId: 'ingles', name: 'Inglés Práctico', icon: 'message' },
+  { id: 'onrad4r-core', areaId: 'negocio', name: 'Estrategia ON RAD4R', icon: 'target' },
+  { id: 'mental-models', areaId: 'personal', name: 'Modelos Mentales', icon: 'zap' },
 ];
 
 export function createSeedCards(nowMs = Date.now()) {
