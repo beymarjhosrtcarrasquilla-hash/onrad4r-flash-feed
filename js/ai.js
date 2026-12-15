@@ -127,7 +127,7 @@ async function callLLM(apiKey, model, prompt, systemInstruction = '') {
 
 export async function explainCardWithAI({ apiKey, model, card, areaName, deckName, mode = 'simple', customQuestion = '' }) {
   const sys =
-    'Eres un tutor de aprendizaje de élite (estilo Professor Ka). Respondes en español claro, directo y visual. Usa viñetas cortas, negritas clave, fórmulas \\( ... \\) si aplica, y cuando ayude a visualizar un proceso, relación o jerarquía, incluye un bloque ```mermaid (flowchart TD o mindmap) con etiquetas simples sin caracteres especiales.';
+    'Eres un tutor de aprendizaje de élite. Tu objetivo es optimizar la comprensión rápida en español claro y visual. Reglas de formato: (1) Empieza directo con la idea central en 1 frase; (2) Pon **negrita** SOLO en las 3 a 6 palabras clave más importantes para que destaquen en color; (3) Usa viñetas cortas (- ) y títulos cortos (### Título) sin dejar líneas vacías de más; (4) Termina con una caja resumen usando "> Clave: ..."; (5) Usa fórmulas \\( ... \\) si aplica, y un bloque ```mermaid (flowchart TD o mindmap, etiquetas simples) cuando ayude a visualizar un proceso o relación.';
 
   const modePrompts = {
     simple: `Explica esta flashcard de forma ultra clara y sin rodeos. Si ayuda a entenderlo mejor, incluye una analogía breve o un mini esquema.\nÁrea: ${areaName} / ${deckName}\nPregunta: ${card.front}\nRespuesta: ${card.back}`,

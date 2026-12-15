@@ -1111,7 +1111,7 @@ function renderStudio() {
       <button class="btn-secondary" id="btn-test-ai" style="margin-bottom:10px;">Probar conexión IA ahora</button>
       <div id="cfg-test-result" style="font-size:12px;color:var(--text-muted);margin-bottom:12px;"></div>
       <button class="btn-secondary" id="btn-reset-seed" style="color:#fca5a5;">Restaurar mazos de ejemplo</button>
-      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v15</p>`;
+      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v16</p>`;
 
     document.getElementById('btn-save-cfg').addEventListener('click', () => {
       store.updateSettings({
@@ -1180,6 +1180,24 @@ function buildLocalHint(card) {
   return 'Piensa en el concepto clave del mazo antes de revelar.';
 }
 
+function renderAiFormattedText(rawText = '') {
+  let html = renderMathAndFormatting(rawText);
+  // Highlight keywords (**...**) with color
+  html = html.replace(/<strong>([\s\S]+?)<\/strong>/g, '<strong class="ai-kw">$1</strong>');
+  // Highlight inline code
+  html = html.replace(/<code>([\s\S]+?)<\/code>/g, '<code class="ai-code">$1</code>');
+  // Convert blockquotes (> ...) into visual callout boxes
+  html = html.replace(/^&gt;\s?(.+)$/gm, '<div class="ai-callout">$1</div>');
+  // Convert markdown bullets (- or *) into clean flex bullets
+  html = html.replace(/^[-*]\s+(.+)$/gm, '<div class="ai-bullet"><span class="ai-bullet-dot">•</span><span>$1</span></div>');
+  // Collapse excessive blank lines around block elements
+  html = html
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/(<\/(?:h4|div)>|<hr>)\n+/g, '$1')
+    .replace(/\n+(<h4|<div class="ai-|<hr>)/g, '$1');
+  return html;
+}
+
 async function renderRichAiTextToHtml(text, mermaidJobs) {
   const parts = text.split(/(```mermaid[\s\S]*?```)/gi);
   let html = '';
@@ -1191,7 +1209,7 @@ async function renderRichAiTextToHtml(text, mermaidJobs) {
       html += `<div class="mermaid-box" id="${id}">Renderizando diagrama...</div>`;
       mermaidJobs.push({ id, code: m[1].trim() });
     } else if (part.trim()) {
-      html += `<div>${renderMathAndFormatting(part.trim())}</div>`;
+      html += `<div>${renderAiFormattedText(part.trim())}</div>`;
     }
   }
   return html || renderMathAndFormatting(text);
