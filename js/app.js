@@ -180,6 +180,42 @@ function renderFeedHud(dueCount) {
     filterBtn.classList.toggle('active', hasFilter);
   }
 
+  const statsEl = document.getElementById('hud-deck-stats');
+  if (statsEl) {
+    const endOfToday = new Date();
+    endOfToday.setHours(23, 59, 59, 999);
+    const endMs = endOfToday.getTime();
+    const scopedCards = store.state.cards.filter((c) => {
+      if (feedFilter.deckId !== 'all' && c.deckId !== feedFilter.deckId) return false;
+      if (feedFilter.areaId !== 'all' && c.areaId !== feedFilter.areaId) return false;
+      if (feedFilter.tag !== 'all' && !(c.tags || []).includes(feedFilter.tag)) return false;
+      if (feedFilter.onlyFavorites && !c.favorite) return false;
+      return true;
+    });
+    let nuevas = 0;
+    let hoy = 0;
+    let proceso = 0;
+    let dominadas = 0;
+    for (const c of scopedCards) {
+      const m = getMasteryLevel(c);
+      if (m === 'new') {
+        nuevas += 1;
+      } else if (m === 'mastered') {
+        dominadas += 1;
+      } else if (c.fsrs && (c.fsrs.state === State.Learning || c.fsrs.state === State.Relearning || c.fsrs.due <= endMs)) {
+        hoy += 1;
+      } else {
+        proceso += 1;
+      }
+    }
+    statsEl.innerHTML = `
+      <span class="deck-stat-pill" title="Tarjetas nuevas sin estudiar"><span class="deck-stat-dot" style="background:#38bdf8;"></span>${nuevas} nuevas</span>
+      <span class="deck-stat-pill" title="Para repasar hoy mismo"><span class="deck-stat-dot" style="background:#fb923c;"></span>${hoy} hoy</span>
+      <span class="deck-stat-pill" title="En proceso de consolidación"><span class="deck-stat-dot" style="background:#a3e635;"></span>${proceso} en proceso</span>
+      <span class="deck-stat-pill" title="Tarjetas dominadas (estabilidad ≥ 21d)"><span class="deck-stat-dot" style="background:#34d399;"></span>${dominadas} dominadas</span>
+    `;
+  }
+
   const pillsEl = document.getElementById('feed-area-pills');
   const areas = store.state.areas;
   const pillsHtml = [
@@ -217,9 +253,14 @@ function renderFeed() {
           <h2>¡No hay tarjetas en este filtro!</h2>
           <p>Puedes cambiar de área arriba o generar tarjetas nuevas en segundos en <strong>Crear / IA</strong>.</p>
           <button class="btn-primary" style="max-width:240px;margin:16px auto 0;display:inline-flex;align-items:center;justify-content:center;gap:8px;" id="empty-go-studio">${icon('sparkles', { size: 16 })} Crear tarjetas ahora</button>
+          <button class="btn-secondary" style="max-width:240px;margin:10px auto 0;display:inline-flex;align-items:center;justify-content:center;gap:8px;" id="empty-clear-ai-chats">${icon('trash', { size: 15 })} Limpiar chats IA del mazo</button>
         </div>
       </div>`;
     document.getElementById('empty-go-studio')?.addEventListener('click', () => switchView('studio'));
+    document.getElementById('empty-clear-ai-chats')?.addEventListener('click', () => {
+      const n = store.clearAiHistoryForFilter({ areaId: feedFilter.areaId, deckId: feedFilter.deckId });
+      showToast(n > 0 ? `Se limpiaron chats IA de ${n} tarjetas` : 'No había chats IA guardados aquí');
+    });
     return;
   }
 
@@ -595,7 +636,10 @@ function renderLibrary(searchQuery = '') {
         </div>
         <button class="icon-btn" id="btn-set-exam" title="Planificar examen">${icon('calendar', { size: 14 })} Examen</button>
       </div>
-      <button class="btn-primary" style="margin-bottom:14px;display:flex;align-items:center;justify-content:center;gap:8px;" id="btn-study-this-deck">${icon('zap', { size: 16 })} Estudiar mazo en Feed</button>
+      <div style="display:flex;gap:8px;margin-bottom:14px;">
+        <button class="btn-primary" style="flex:1;display:flex;align-items:center;justify-content:center;gap:8px;" id="btn-study-this-deck">${icon('zap', { size: 16 })} Estudiar mazo</button>
+        <button class="btn-secondary" style="width:auto;padding:0 12px;display:flex;align-items:center;gap:6px;font-size:12px;" id="btn-clear-deck-ai" title="Limpiar chats IA al completar el mazo">${icon('trash', { size: 14 })} Chats IA</button>
+      </div>
       <div class="form-group" style="position:relative;">
         <input type="text" class="form-input" id="deck-card-search" value="${escapeHtml(searchQuery)}" placeholder="Buscar tarjeta o etiqueta..." style="padding-left:36px;" />
         <span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text-dim);pointer-events:none;">${icon('search', { size: 15 })}</span>
@@ -622,6 +666,10 @@ function renderLibrary(searchQuery = '') {
     document.getElementById('deck-back-btn').addEventListener('click', () => {
       selectedLibraryDeckId = null;
       renderLibrary();
+    });
+    document.getElementById('btn-clear-deck-ai')?.addEventListener('click', () => {
+      const n = store.clearAiHistoryForFilter({ deckId: deck.id });
+      showToast(n > 0 ? `Chats IA limpiados (${n} tarjetas)` : 'Este mazo no tiene chats IA');
     });
     document.getElementById('btn-study-this-deck').addEventListener('click', () => {
       feedFilter = { ...feedFilter, areaId: area.id, deckId: deck.id };
@@ -1249,20 +1297,61 @@ function sanitizeSvgBlock(rawSvg = '') {
     .replace(/javascript:/gi, '');
 }
 
-async function renderRichAiTextToHtml(text, mermaidJobs) {
-  const parts = text.split(/(```(?:mermaid|svg)[\s\S]*?```)/gi);
+function sanitizeMermaidCode(code = '') {
+  let clean = code
+    .replace(/\\\(|\\\)|\\\[|\\\]/g, '')
+    .replace(/\\vec\{([^}]+)\}/g, '$1')
+    .replace(/\\sum/g, 'Σ')
+    .replace(/\\cdot/g, '·')
+    .replace(/\\times/g, '×')
+    .replace(/\\alpha/g, 'α')
+    .replace(/\\beta/g, 'β')
+    .replace(/\\theta/g, 'θ')
+    .replace(/\\Delta/g, 'Δ');
+  clean = clean.replace(/(\b[A-Za-z0-9_]+)\[(?!["\[(])([^\]]+)\]/g, (_, id, label) => {
+    const safeLabel = label.replace(/"/g, "'").trim();
+    return `${id}["${safeLabel}"]`;
+  });
+  return clean.trim();
+}
+
+async function fetchWikiImage(query) {
+  const searchWiki = async (lang) => {
+    const url = `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=4&prop=pageimages&piprop=thumbnail&pithumbsize=640&format=json&origin=*`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const pages = Object.values(data?.query?.pages || {});
+    const withImg = pages.find((pg) => pg.thumbnail?.source);
+    return withImg ? { url: withImg.thumbnail.source, title: withImg.title } : null;
+  };
+  try {
+    return (await searchWiki('es')) || (await searchWiki('en'));
+  } catch {
+    return null;
+  }
+}
+
+async function renderRichAiTextToHtml(text, mermaidJobs, wikiImgJobs = []) {
+  const parts = text.split(/(```(?:mermaid|svg)[\s\S]*?```|\[\[IMG:[^\]]+\]\])/gi);
   let html = '';
 
   for (const part of parts) {
     const m = part.match(/^```mermaid\s*([\s\S]*?)```$/i);
     const s = part.match(/^```svg\s*([\s\S]*?)```$/i);
+    const imgM = part.match(/^\[\[IMG:\s*([^\]]+)\]\]$/i);
     if (m) {
       const id = `mmd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       html += `<div class="mermaid-box" id="${id}">Renderizando diagrama...</div>`;
-      mermaidJobs.push({ id, code: m[1].trim() });
+      mermaidJobs.push({ id, code: sanitizeMermaidCode(m[1]) });
     } else if (s) {
       const cleanSvg = sanitizeSvgBlock(s[1]);
       if (cleanSvg) html += `<div class="svg-diagram-box">${cleanSvg}</div>`;
+    } else if (imgM) {
+      const id = `wimg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const query = imgM[1].trim();
+      html += `<div class="ai-web-img-box" id="${id}"><span style="font-size:12px;color:var(--text-dim);">Buscando imagen: ${escapeHtml(query)}...</span></div>`;
+      wikiImgJobs.push({ id, query });
     } else if (part.trim()) {
       html += `<div>${renderAiFormattedText(part.trim())}</div>`;
     }
@@ -1279,18 +1368,36 @@ async function renderAiHistory(card, container) {
   }
 
   const mermaidJobs = [];
+  const wikiImgJobs = [];
   const blocks = [];
   for (const entry of history) {
     if (entry.role === 'user') {
       blocks.push(`<div class="ai-msg-user">${escapeHtml(entry.text)}</div>`);
     } else {
-      const bodyHtml = await renderRichAiTextToHtml(entry.text, mermaidJobs);
+      const bodyHtml = await renderRichAiTextToHtml(entry.text, mermaidJobs, wikiImgJobs);
       blocks.push(`<div class="ai-msg-ai">${bodyHtml}</div>`);
     }
   }
 
   container.innerHTML = `<div style="display:flex;flex-direction:column;">${blocks.join('')}</div>`;
   container.scrollTop = container.scrollHeight;
+
+  for (const job of wikiImgJobs) {
+    const el = document.getElementById(job.id);
+    if (!el) continue;
+    fetchWikiImage(job.query).then((found) => {
+      const cur = document.getElementById(job.id);
+      if (!cur) return;
+      if (found) {
+        cur.innerHTML = `<img src="${escapeHtml(found.url)}" alt="${escapeHtml(found.title)}" data-zoom-wiki /><div class="ai-web-img-cap">Wikipedia: ${escapeHtml(found.title)}</div>`;
+        cur.querySelector('[data-zoom-wiki]')?.addEventListener('click', () => {
+          openModal(found.title, `<div style="text-align:center;"><img src="${escapeHtml(found.url)}" style="max-width:100%;max-height:72vh;border-radius:12px;" /></div>`);
+        });
+      } else {
+        cur.innerHTML = `<span style="font-size:12px;color:var(--text-dim);">No se encontró imagen para "${escapeHtml(job.query)}"</span>`;
+      }
+    });
+  }
 
   if (mermaidJobs.length > 0 && window.mermaid) {
     window.mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'loose' });
@@ -1336,6 +1443,7 @@ async function runAiTutor(mode, customQuestion = '') {
     example: 'Dame un ejemplo',
     mnemonic: 'Regla mental',
     quiz: 'Hazme un quiz',
+    image: 'Imagen web',
     custom: customQuestion,
   };
 
