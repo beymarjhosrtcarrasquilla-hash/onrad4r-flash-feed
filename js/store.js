@@ -99,24 +99,70 @@ class Store {
     if (!card) return null;
 
     const nowMs = Date.now();
+    const key = todayKey(new Date(nowMs));
+    const prevDay = this.state.dailyStats[key] ? { ...this.state.dailyStats[key] } : null;
+
+    // Save snapshot for 1-step Undo
+    this.lastUndo = {
+      cardId,
+      prevFsrs: structuredClone(card.fsrs),
+      prevXp: this.state.xp,
+      dayKey: key,
+      prevDay,
+    };
+
     const result = this.fsrs.schedule(card, rating, nowMs);
     card.fsrs = result.fsrs;
 
-    const key = todayKey(new Date(nowMs));
     if (!this.state.dailyStats[key]) {
       this.state.dailyStats[key] = { reviews: 0, goodOrEasy: 0, secondsSaved: 0 };
     }
     const day = this.state.dailyStats[key];
     day.reviews += 1;
     if (rating >= 3) day.goodOrEasy += 1;
-    // Clamp per-card active time to realistic 8..60s for "scroll rescued" metric
     day.secondsSaved += Math.min(Math.max(elapsedSeconds, 12), 60);
 
-    // XP reward
     this.state.xp += rating >= 3 ? 15 : 8;
 
     this.save();
     return result;
+  }
+
+  canUndo() {
+    return Boolean(this.lastUndo);
+  }
+
+  undoLastReview() {
+    if (!this.lastUndo) return null;
+    const { cardId, prevFsrs, prevXp, dayKey, prevDay } = this.lastUndo;
+    const card = this.state.cards.find((c) => c.id === cardId);
+    if (card) {
+      card.fsrs = prevFsrs;
+    }
+    this.state.xp = prevXp;
+    if (prevDay) {
+      this.state.dailyStats[dayKey] = prevDay;
+    } else {
+      delete this.state.dailyStats[dayKey];
+    }
+    this.lastUndo = null;
+    this.save();
+    return cardId;
+  }
+
+  updateCard(cardId, patch) {
+    const card = this.state.cards.find((c) => c.id === cardId);
+    if (!card) return null;
+    Object.assign(card, patch);
+    this.save();
+    return card;
+  }
+
+  setDeckExamDate(deckId, isoDateOrEmpty) {
+    const deck = this.state.decks.find((d) => d.id === deckId);
+    if (!deck) return;
+    deck.examDate = isoDateOrEmpty || null;
+    this.save();
   }
 
   toggleFavorite(cardId) {
@@ -126,7 +172,7 @@ class Store {
     this.save();
   }
 
-  addArea({ name, icon = '📁', color = '#38bdf8', description = '' }) {
+  addArea({ name, icon = 'folder', color = '#38bdf8', description = '' }) {
     const id = name
       .toLowerCase()
       .normalize('NFD')
@@ -139,14 +185,14 @@ class Store {
     return id;
   }
 
-  addDeck({ areaId, name, icon = '📚' }) {
+  addDeck({ areaId, name, icon = 'book' }) {
     const id = `${areaId}-${name
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')}-${Math.random().toString(36).slice(2, 6)}`;
-    this.state.decks.push({ id, areaId, name, icon });
+    this.state.decks.push({ id, areaId, name, icon, examDate: null });
     this.save();
     return id;
   }
@@ -160,6 +206,7 @@ class Store {
       type: c.type || 'basic',
       front: c.front,
       back: c.back || '',
+      sketchDataUrl: c.sketchDataUrl || undefined,
       options: c.options || undefined,
       correctIndex: c.correctIndex ?? undefined,
       tags: Array.isArray(c.tags) ? c.tags : [],

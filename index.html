@@ -37,9 +37,17 @@
               <strong id="hud-today-count">0</strong>/<span id="hud-goal-count">25</span>
             </span>
           </div>
-          <div class="hud-streak-badge" id="hud-streak-btn" title="Racha activa">
-            <svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-            <strong id="hud-streak-days">0</strong>d
+          <div class="hud-right-actions">
+            <button class="hud-icon-btn hidden" id="hud-undo-btn" title="Deshacer último repaso">
+              <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+            </button>
+            <button class="hud-icon-btn" id="hud-filter-btn" title="Filtros avanzados">
+              <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+            </button>
+            <div class="hud-streak-badge" id="hud-streak-btn" title="Racha activa">
+              <svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+              <strong id="hud-streak-days">0</strong>d
+            </div>
           </div>
         </div>
         <div class="hud-progress-track">
@@ -174,7 +182,50 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL GENERIC (New Area / Deck) ==================== -->
+  <!-- ==================== SCRATCHPAD / DRAWING SHEET ==================== -->
+  <div id="sketch-sheet-backdrop" class="sheet-backdrop hidden">
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="sketch-sheet-title">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div class="sheet-title-wrap">
+          <svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></svg>
+          <h2 id="sketch-sheet-title">Apunte / Dibujo</h2>
+        </div>
+        <button class="icon-circle-btn" id="sketch-sheet-close" aria-label="Cerrar">
+          <svg class="ui-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="sketch-toolbar">
+        <div class="sketch-colors">
+          <button class="color-dot active" data-sketch-color="#84cc16" style="background:#84cc16" aria-label="Verde"></button>
+          <button class="color-dot" data-sketch-color="#f4f4f5" style="background:#f4f4f5" aria-label="Blanco"></button>
+          <button class="color-dot" data-sketch-color="#38bdf8" style="background:#38bdf8" aria-label="Azul"></button>
+          <button class="color-dot" data-sketch-color="#f59e0b" style="background:#f59e0b" aria-label="Ámbar"></button>
+        </div>
+        <div class="sketch-tools">
+          <button class="icon-btn" id="sketch-undo-btn" title="Deshacer trazo">
+            <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+          </button>
+          <button class="icon-btn" id="sketch-clear-btn" title="Limpiar lienzo">
+            <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+            Limpiar
+          </button>
+        </div>
+      </div>
+
+      <div class="sketch-canvas-wrap">
+        <canvas id="sketch-canvas"></canvas>
+      </div>
+
+      <div class="sketch-footer-actions">
+        <button class="btn-secondary" id="sketch-just-close">Cerrar (solo borrador)</button>
+        <button class="btn-primary" id="sketch-save-card">Guardar en tarjeta</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL GENERIC (New Area / Deck / Edit) ==================== -->
   <div id="modal-backdrop" class="sheet-backdrop hidden">
     <div class="modal-card" role="dialog" aria-modal="true">
       <div class="sheet-header">

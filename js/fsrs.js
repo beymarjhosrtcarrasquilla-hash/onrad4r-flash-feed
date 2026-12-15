@@ -267,6 +267,8 @@ export function buildFeedQueue(cards, options = {}) {
     deckId = 'all',
     tag = 'all',
     onlyDue = false,
+    onlyFavorites = false,
+    examDeckIds = new Set(),
     nowMs = Date.now(),
     fsrs = new FSRS(),
   } = options;
@@ -275,6 +277,7 @@ export function buildFeedQueue(cards, options = {}) {
     if (areaId !== 'all' && c.areaId !== areaId) return false;
     if (deckId !== 'all' && c.deckId !== deckId) return false;
     if (tag !== 'all' && !(c.tags || []).includes(tag)) return false;
+    if (onlyFavorites && !c.favorite) return false;
     return true;
   });
 
@@ -295,8 +298,11 @@ export function buildFeedQueue(cards, options = {}) {
     }
   }
 
-  // Sort due cards: learning/relearning first, then lowest retrievability (most urgent)
+  // Sort due cards: exam-priority decks first, then learning/relearning, then lowest retrievability
   dueCards.sort((a, b) => {
+    const ea = examDeckIds.has(a.deckId) ? 1 : 0;
+    const eb = examDeckIds.has(b.deckId) ? 1 : 0;
+    if (ea !== eb) return eb - ea;
     const sa = a.fsrs?.state ?? 0;
     const sb = b.fsrs?.state ?? 0;
     if ((sa === State.Learning || sa === State.Relearning) && sb === State.Review) return -1;

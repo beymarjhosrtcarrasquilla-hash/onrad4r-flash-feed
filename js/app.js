@@ -2,6 +2,7 @@ import { store, todayKey } from './store.js';
 import { buildFeedQueue, getMasteryLevel, Rating } from './fsrs.js';
 import { explainCardWithAI, generateCardsWithAI } from './ai.js';
 import { icon } from './icons.js';
+import { SketchPad } from './sketch.js';
 import {
   parseAnkiBridgeMarkdown,
   parseTsvOrCsv,
@@ -11,13 +12,24 @@ import {
 
 // ==================== UI STATE ====================
 let currentView = 'feed';
-let feedFilter = { areaId: 'all', deckId: 'all', tag: 'all' };
+let feedFilter = { areaId: 'all', deckId: 'all', tag: 'all', onlyDue: false, onlyFavorites: false };
 let selectedLibraryAreaId = null;
+let selectedLibraryDeckId = null;
 let currentStudioTab = 'ai-gen';
 let activeAiCardId = null;
+let activeSketchCardId = null;
+let sketchPad = null;
 let cardViewStartMs = Date.now();
 const revealedCardIds = new Set();
 const answeredQuizMap = new Map(); // cardId -> selectedOptionIndex
+
+function haptic(ms = 12) {
+  if (navigator.vibrate) {
+    try {
+      navigator.vibrate(ms);
+    } catch {}
+  }
+}
 
 // ==================== HELPERS ====================
 function escapeHtml(str = '') {
@@ -115,6 +127,20 @@ function switchView(viewName) {
 }
 
 // ==================== FEED ANTI-SCROLL ====================
+function getUpcomingExamDeckIds() {
+  const now = Date.now();
+  const sevenDays = 7 * 86400000;
+  const ids = new Set();
+  for (const d of store.state.decks) {
+    if (!d.examDate) continue;
+    const t = new Date(d.examDate).getTime();
+    if (t >= now - 86400000 && t <= now + sevenDays) {
+      ids.add(d.id);
+    }
+  }
+  return ids;
+}
+
 function renderFeedHud(dueCount) {
   const streakInfo = store.getStreakInfo();
   const goal = store.state.settings.dailyGoal || 25;
@@ -125,6 +151,16 @@ function renderFeedHud(dueCount) {
   document.getElementById('hud-goal-count').textContent = goal;
   document.getElementById('hud-streak-days').textContent = streakInfo.streak;
   document.getElementById('hud-progress-fill').style.width = `${pct}%`;
+
+  const undoBtn = document.getElementById('hud-undo-btn');
+  if (undoBtn) undoBtn.classList.toggle('hidden', !store.canUndo());
+
+  const filterBtn = document.getElementById('hud-filter-btn');
+  if (filterBtn) {
+    const hasFilter =
+      feedFilter.onlyDue || feedFilter.onlyFavorites || feedFilter.tag !== 'all' || feedFilter.deckId !== 'all';
+    filterBtn.classList.toggle('active', hasFilter);
+  }
 
   const pillsEl = document.getElementById('feed-area-pills');
   const areas = store.state.areas;
@@ -139,7 +175,7 @@ function renderFeedHud(dueCount) {
 
   pillsEl.querySelectorAll('.filter-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
-      feedFilter = { areaId: btn.dataset.area, deckId: 'all', tag: 'all' };
+      feedFilter = { ...feedFilter, areaId: btn.dataset.area, deckId: 'all' };
       renderFeed();
     });
   });
@@ -148,6 +184,7 @@ function renderFeedHud(dueCount) {
 function renderFeed() {
   const { queue, dueCount, newCount } = buildFeedQueue(store.state.cards, {
     ...feedFilter,
+    examDeckIds: getUpcomingExamDeckIds(),
     fsrs: store.fsrs,
   });
 
@@ -210,6 +247,9 @@ function renderFeedSlide(card, idx) {
   }
 
   const tagsHtml = (card.tags || []).map((t) => `<span class="tag-chip">#${escapeHtml(t)}</span>`).join('');
+  const sketchBackHtml = card.sketchDataUrl
+    ? `<div class="card-sketch-preview"><img src="${card.sketchDataUrl}" alt="Recuerdo visual guardado" /></div>`
+    : '';
 
   return `
     <article class="feed-slide" data-card-id="${card.id}" data-slide-idx="${idx}">
@@ -238,6 +278,7 @@ function renderFeedSlide(card, idx) {
                    <div class="card-divider"></div>
                    <div class="card-back-label">Respuesta / Nota</div>
                    <div class="card-back-text">${renderMathAndFormatting(card.back || 'Completado')}</div>
+                   ${sketchBackHtml}
                  </div>`
               : `<div class="tap-hint">Toca la tarjeta para revelar · Desliza ↑ para siguiente</div>`
           }
@@ -248,17 +289,21 @@ function renderFeedSlide(card, idx) {
             <span class="rail-icon">${icon('star', { size: 18, filled: card.favorite })}</span>
             <span class="rail-label">Fav</span>
           </button>
+          <button class="rail-btn ${card.sketchDataUrl ? 'fav-active' : ''}" data-sketch-open="${card.id}" title="Apunte / Dibujo">
+            <span class="rail-icon">${icon('pen', { size: 18 })}</span>
+            <span class="rail-label">Dibujo</span>
+          </button>
           <button class="rail-btn" data-ai-open="${card.id}" title="Explicar con IA">
             <span class="rail-icon">${icon('sparkles', { size: 18 })}</span>
             <span class="rail-label">IA</span>
           </button>
+          <button class="rail-btn" data-edit-card="${card.id}" title="Editar tarjeta">
+            <span class="rail-icon">${icon('edit', { size: 18 })}</span>
+            <span class="rail-label">Editar</span>
+          </button>
           <button class="rail-btn" data-speak="${card.id}" title="Leer en voz alta">
             <span class="rail-icon">${icon('volume', { size: 18 })}</span>
             <span class="rail-label">Audio</span>
-          </button>
-          <button class="rail-btn" data-delete-card="${card.id}" title="Eliminar tarjeta">
-            <span class="rail-icon">${icon('trash', { size: 18 })}</span>
-            <span class="rail-label">Borrar</span>
           </button>
         </aside>
       </div>
@@ -294,6 +339,7 @@ function renderFeedSlide(card, idx) {
 function bindFeedEvents(scroller, queue) {
   const revealCard = (cardId) => {
     if (revealedCardIds.has(cardId)) return;
+    haptic(10);
     revealedCardIds.add(cardId);
     const slide = scroller.querySelector(`[data-card-id="${cardId}"]`);
     const card = queue.find((c) => c.id === cardId);
@@ -319,6 +365,7 @@ function bindFeedEvents(scroller, queue) {
     slideEl.querySelectorAll('[data-quiz-card]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        haptic(12);
         const cid = btn.dataset.quizCard;
         answeredQuizMap.set(cid, Number(btn.dataset.opt));
         revealedCardIds.add(cid);
@@ -330,12 +377,21 @@ function bindFeedEvents(scroller, queue) {
     });
 
     slideEl.querySelector('[data-fav]')?.addEventListener('click', () => {
+      haptic(8);
       const cid = slideEl.dataset.cardId;
       store.toggleFavorite(cid);
       const card = store.state.cards.find((c) => c.id === cid);
       const btn = slideEl.querySelector('[data-fav]');
       btn.classList.toggle('fav-active', card.favorite);
       btn.querySelector('.rail-icon').innerHTML = icon('star', { size: 18, filled: card.favorite });
+    });
+
+    slideEl.querySelector('[data-sketch-open]')?.addEventListener('click', () => {
+      openSketchSheet(slideEl.dataset.cardId);
+    });
+
+    slideEl.querySelector('[data-edit-card]')?.addEventListener('click', () => {
+      openEditCardModal(slideEl.dataset.cardId);
     });
 
     slideEl.querySelectorAll('[data-ai-open]').forEach((btn) => {
@@ -347,17 +403,9 @@ function bindFeedEvents(scroller, queue) {
       if (card) speakText(`${card.front}. ${revealedCardIds.has(card.id) ? card.back : ''}`);
     });
 
-    slideEl.querySelector('[data-delete-card]')?.addEventListener('click', () => {
-      const cid = slideEl.dataset.cardId;
-      if (confirm('¿Eliminar esta flashcard?')) {
-        store.deleteCard(cid);
-        showToast('Tarjeta eliminada');
-        renderFeed();
-      }
-    });
-
     slideEl.querySelectorAll('[data-rate-card]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        haptic(16);
         const cid = btn.dataset.rateCard;
         const rating = Number(btn.dataset.rating);
         const elapsed = Math.round((Date.now() - cardViewStartMs) / 1000);
@@ -373,8 +421,11 @@ function bindFeedEvents(scroller, queue) {
         const nextSlide = slideEl.nextElementSibling;
         if (store.state.settings.autoScrollOnRate && nextSlide) {
           nextSlide.scrollIntoView({ behavior: 'smooth' });
-          // Refresh HUD counters without wiping scroll position
-          const { dueCount, newCount } = buildFeedQueue(store.state.cards, { ...feedFilter, fsrs: store.fsrs });
+          const { dueCount, newCount } = buildFeedQueue(store.state.cards, {
+            ...feedFilter,
+            examDeckIds: getUpcomingExamDeckIds(),
+            fsrs: store.fsrs,
+          });
           renderFeedHud(dueCount + newCount);
         } else {
           renderFeed();
@@ -387,9 +438,86 @@ function bindFeedEvents(scroller, queue) {
 }
 
 // ==================== LIBRARY VIEW ====================
-function renderLibrary() {
+function renderLibrary(searchQuery = '') {
   const container = document.getElementById('library-content');
 
+  // Level 3: Inside a specific Deck -> show card list + search + exam planner
+  if (selectedLibraryAreaId && selectedLibraryDeckId) {
+    const area = store.getArea(selectedLibraryAreaId);
+    const deck = store.getDeck(selectedLibraryDeckId);
+    if (!area || !deck) {
+      selectedLibraryDeckId = null;
+      renderLibrary();
+      return;
+    }
+    const q = searchQuery.trim().toLowerCase();
+    const deckCards = store.state.cards.filter((c) => {
+      if (c.deckId !== deck.id) return false;
+      if (!q) return true;
+      return (
+        (c.front || '').toLowerCase().includes(q) ||
+        (c.back || '').toLowerCase().includes(q) ||
+        (c.tags || []).some((t) => t.toLowerCase().includes(q))
+      );
+    });
+
+    container.innerHTML = `
+      <button class="back-link-btn" id="deck-back-btn">${icon('arrowLeft', { size: 15 })} ${escapeHtml(area.name)}</button>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+        <div>
+          <h2 style="margin:0;font-size:19px;display:flex;align-items:center;gap:8px;"><span style="color:${area.color};display:inline-flex;">${icon(deck.icon, { size: 20 })}</span> ${escapeHtml(deck.name)}</h2>
+          ${deck.examDate ? `<span class="exam-badge">${icon('calendar', { size: 12 })} Examen: ${deck.examDate}</span>` : ''}
+        </div>
+        <button class="icon-btn" id="btn-set-exam" title="Planificar examen">${icon('calendar', { size: 14 })} Examen</button>
+      </div>
+      <button class="btn-primary" style="margin-bottom:14px;display:flex;align-items:center;justify-content:center;gap:8px;" id="btn-study-this-deck">${icon('zap', { size: 16 })} Estudiar mazo en Feed</button>
+      <div class="form-group" style="position:relative;">
+        <input type="text" class="form-input" id="deck-card-search" value="${escapeHtml(searchQuery)}" placeholder="Buscar tarjeta o etiqueta..." style="padding-left:36px;" />
+        <span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text-dim);pointer-events:none;">${icon('search', { size: 15 })}</span>
+      </div>
+      <div id="deck-cards-list">
+        ${
+          deckCards.length === 0
+            ? `<p class="empty-state">No hay tarjetas${q ? ' que coincidan' : ' en este mazo todavía'}.</p>`
+            : deckCards
+                .map(
+                  (c) => `
+                  <div class="deck-card-item">
+                    <div class="deck-card-text">
+                      <div class="deck-card-front">${escapeHtml(c.front)}</div>
+                      <div class="deck-card-back">${escapeHtml(c.back || 'Cloze')}</div>
+                    </div>
+                    <button class="icon-circle-btn" data-lib-edit="${c.id}" title="Editar">${icon('edit', { size: 14 })}</button>
+                  </div>`
+                )
+                .join('')
+        }
+      </div>`;
+
+    document.getElementById('deck-back-btn').addEventListener('click', () => {
+      selectedLibraryDeckId = null;
+      renderLibrary();
+    });
+    document.getElementById('btn-study-this-deck').addEventListener('click', () => {
+      feedFilter = { ...feedFilter, areaId: area.id, deckId: deck.id };
+      switchView('feed');
+    });
+    document.getElementById('btn-set-exam').addEventListener('click', () => openExamDateModal(deck.id));
+    document.getElementById('deck-card-search').addEventListener('input', (e) => {
+      renderLibrary(e.target.value);
+      const inp = document.getElementById('deck-card-search');
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
+    });
+    container.querySelectorAll('[data-lib-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => openEditCardModal(btn.dataset.libEdit));
+    });
+    return;
+  }
+
+  // Level 2: Inside an Area -> show Decks
   if (selectedLibraryAreaId) {
     const area = store.getArea(selectedLibraryAreaId);
     if (!area) {
@@ -415,10 +543,11 @@ function renderLibrary() {
               .map((d) => {
                 const st = store.getDeckStats(d.id);
                 return `
-                  <div class="deck-row-card">
+                  <div class="deck-row-card" data-open-deck="${d.id}" style="cursor:pointer;">
                     <div class="deck-row-info">
                       <h3 style="display:flex;align-items:center;gap:7px;"><span style="color:${area.color};display:inline-flex;">${icon(d.icon, { size: 16 })}</span> ${escapeHtml(d.name)}</h3>
                       <p>${st.pending} pendientes · ${st.total} totales · ${st.mastered} dominadas</p>
+                      ${d.examDate ? `<span class="exam-badge">${icon('calendar', { size: 11 })} Examen: ${d.examDate}</span>` : ''}
                     </div>
                     <button class="btn-primary-sm" data-study-deck="${d.id}">Estudiar</button>
                   </div>`;
@@ -432,13 +561,21 @@ function renderLibrary() {
       renderLibrary();
     });
     document.getElementById('btn-study-area').addEventListener('click', () => {
-      feedFilter = { areaId: area.id, deckId: 'all', tag: 'all' };
+      feedFilter = { ...feedFilter, areaId: area.id, deckId: 'all' };
       switchView('feed');
     });
     document.getElementById('btn-new-deck').addEventListener('click', () => openNewDeckModal(area.id));
+    container.querySelectorAll('[data-open-deck]').forEach((row) => {
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('[data-study-deck]')) return;
+        selectedLibraryDeckId = row.dataset.openDeck;
+        renderLibrary();
+      });
+    });
     container.querySelectorAll('[data-study-deck]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        feedFilter = { areaId: area.id, deckId: btn.dataset.studyDeck, tag: 'all' };
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        feedFilter = { ...feedFilter, areaId: area.id, deckId: btn.dataset.studyDeck };
         switchView('feed');
       });
     });
@@ -858,7 +995,27 @@ async function runAiTutor(mode, customQuestion = '') {
   }
 }
 
-// ==================== MODALS (NEW AREA / DECK) ====================
+// ==================== SCRATCHPAD / DRAWING SHEET ====================
+function openSketchSheet(cardId) {
+  activeSketchCardId = cardId;
+  const card = store.state.cards.find((c) => c.id === cardId);
+  document.getElementById('sketch-sheet-backdrop').classList.remove('hidden');
+
+  if (!sketchPad) {
+    sketchPad = new SketchPad(document.getElementById('sketch-canvas'));
+    sketchPad.bind();
+  }
+  requestAnimationFrame(() => {
+    sketchPad.resize();
+    sketchPad.loadDataUrl(card?.sketchDataUrl || '');
+  });
+}
+
+function closeSketchSheet() {
+  document.getElementById('sketch-sheet-backdrop').classList.add('hidden');
+}
+
+// ==================== MODALS (NEW AREA / DECK / EDIT / FILTER / EXAM) ====================
 function openModal(title, bodyHtml) {
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-body').innerHTML = bodyHtml;
@@ -867,6 +1024,143 @@ function openModal(title, bodyHtml) {
 
 function closeModal() {
   document.getElementById('modal-backdrop').classList.add('hidden');
+}
+
+function openFilterModal() {
+  const tags = store.getAllTags();
+  openModal(
+    'Filtros del Feed',
+    `
+    <div class="form-group" style="display:flex;align-items:center;justify-content:space-between;">
+      <span class="form-label" style="margin:0;">Solo tarjetas favoritas</span>
+      <input type="checkbox" id="flt-fav" ${feedFilter.onlyFavorites ? 'checked' : ''} style="width:20px;height:20px;" />
+    </div>
+    <div class="form-group" style="display:flex;align-items:center;justify-content:space-between;">
+      <span class="form-label" style="margin:0;">Solo pendientes ahora</span>
+      <input type="checkbox" id="flt-due" ${feedFilter.onlyDue ? 'checked' : ''} style="width:20px;height:20px;" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Etiqueta</label>
+      <select class="form-select" id="flt-tag">
+        <option value="all">Todas las etiquetas</option>
+        ${tags.map((t) => `<option value="${escapeHtml(t)}" ${feedFilter.tag === t ? 'selected' : ''}>#${escapeHtml(t)}</option>`).join('')}
+      </select>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <button class="btn-secondary" id="flt-reset">Limpiar</button>
+      <button class="btn-primary" id="flt-apply">Aplicar</button>
+    </div>`
+  );
+  document.getElementById('flt-apply').addEventListener('click', () => {
+    feedFilter.onlyFavorites = document.getElementById('flt-fav').checked;
+    feedFilter.onlyDue = document.getElementById('flt-due').checked;
+    feedFilter.tag = document.getElementById('flt-tag').value;
+    closeModal();
+    renderFeed();
+  });
+  document.getElementById('flt-reset').addEventListener('click', () => {
+    feedFilter = { areaId: 'all', deckId: 'all', tag: 'all', onlyDue: false, onlyFavorites: false };
+    closeModal();
+    renderFeed();
+  });
+}
+
+function openEditCardModal(cardId) {
+  const card = store.state.cards.find((c) => c.id === cardId);
+  if (!card) return;
+  openModal(
+    'Editar Tarjeta',
+    `
+    <div class="form-group">
+      <label class="form-label">Frente / Pregunta</label>
+      <textarea class="form-textarea" id="edit-front">${escapeHtml(card.front)}</textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Reverso / Nota</label>
+      <textarea class="form-textarea" id="edit-back">${escapeHtml(card.back || '')}</textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Etiquetas (separadas por coma)</label>
+      <input class="form-input" id="edit-tags" value="${escapeHtml((card.tags || []).join(', '))}" />
+    </div>
+    ${
+      card.sketchDataUrl
+        ? `<div class="form-group" style="display:flex;align-items:center;justify-content:space-between;">
+             <span class="form-label" style="margin:0;">Tiene recuerdo de dibujo guardado</span>
+             <button class="icon-btn" id="edit-clear-sketch" style="color:#fca5a5;">Quitar dibujo</button>
+           </div>`
+        : ''
+    }
+    <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;">
+      <button class="btn-secondary" id="edit-delete" style="color:#fca5a5;">Eliminar</button>
+      <button class="btn-primary" id="edit-save">Guardar cambios</button>
+    </div>`
+  );
+
+  document.getElementById('edit-clear-sketch')?.addEventListener('click', () => {
+    store.updateCard(cardId, { sketchDataUrl: undefined });
+    showToast('Dibujo quitado de la tarjeta');
+    closeModal();
+    if (currentView === 'feed') renderFeed();
+  });
+
+  document.getElementById('edit-delete').addEventListener('click', () => {
+    if (confirm('¿Eliminar esta tarjeta definitivamente?')) {
+      store.deleteCard(cardId);
+      closeModal();
+      showToast('Tarjeta eliminada');
+      if (currentView === 'feed') renderFeed();
+      if (currentView === 'library') renderLibrary();
+    }
+  });
+
+  document.getElementById('edit-save').addEventListener('click', () => {
+    const front = document.getElementById('edit-front').value.trim();
+    const back = document.getElementById('edit-back').value.trim();
+    if (!front) return showToast('El frente no puede estar vacío.');
+    const tags = document
+      .getElementById('edit-tags')
+      .value.split(',')
+      .map((t) => t.trim().replace(/^#/, ''))
+      .filter(Boolean);
+    store.updateCard(cardId, { front, back, tags });
+    closeModal();
+    showToast('Tarjeta actualizada');
+    if (currentView === 'feed') renderFeed();
+    if (currentView === 'library') renderLibrary();
+  });
+}
+
+function openExamDateModal(deckId) {
+  const deck = store.getDeck(deckId);
+  if (!deck) return;
+  openModal(
+    'Planificar Examen',
+    `
+    <div class="form-group">
+      <label class="form-label">Fecha de examen para "${escapeHtml(deck.name)}"</label>
+      <input type="date" class="form-input" id="exam-date-input" value="${deck.examDate || ''}" />
+    </div>
+    <p style="font-size:12px;color:var(--text-muted);margin-bottom:14px;">
+      Si el examen está a 7 días o menos, el Feed priorizará automáticamente las tarjetas de este mazo.
+    </p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <button class="btn-secondary" id="exam-clear">Quitar fecha</button>
+      <button class="btn-primary" id="exam-save">Guardar fecha</button>
+    </div>`
+  );
+  document.getElementById('exam-save').addEventListener('click', () => {
+    store.setDeckExamDate(deckId, document.getElementById('exam-date-input').value);
+    closeModal();
+    renderLibrary();
+    showToast('Fecha de examen guardada');
+  });
+  document.getElementById('exam-clear').addEventListener('click', () => {
+    store.setDeckExamDate(deckId, null);
+    closeModal();
+    renderLibrary();
+    showToast('Fecha de examen quitada');
+  });
 }
 
 function openNewAreaModal() {
@@ -878,8 +1172,15 @@ function openNewAreaModal() {
       <input class="form-input" id="new-area-name" placeholder="Ej: Finanzas, Salud, Música..." />
     </div>
     <div class="form-group">
-      <label class="form-label">Emoji / Icono</label>
-      <input class="form-input" id="new-area-icon" value="✨" maxlength="4" />
+      <label class="form-label">Icono</label>
+      <select class="form-select" id="new-area-icon">
+        <option value="folder">Carpeta</option>
+        <option value="graduation">Universidad</option>
+        <option value="cpu">Tecnología</option>
+        <option value="globe">Idiomas</option>
+        <option value="rocket">Negocio</option>
+        <option value="brain">Mente / Hábitos</option>
+      </select>
     </div>
     <div class="form-group">
       <label class="form-label">Color</label>
@@ -892,12 +1193,12 @@ function openNewAreaModal() {
     if (!name) return;
     store.addArea({
       name,
-      icon: document.getElementById('new-area-icon').value.trim() || '📁',
+      icon: document.getElementById('new-area-icon').value,
       color: document.getElementById('new-area-color').value,
     });
     closeModal();
     renderLibrary();
-    showToast('Área creada ✓');
+    showToast('Área creada');
   });
 }
 
@@ -910,8 +1211,15 @@ function openNewDeckModal(areaId) {
       <input class="form-input" id="new-deck-name" placeholder="Ej: Ecuaciones Diferenciales" />
     </div>
     <div class="form-group">
-      <label class="form-label">Emoji</label>
-      <input class="form-input" id="new-deck-icon" value="📚" maxlength="4" />
+      <label class="form-label">Icono</label>
+      <select class="form-select" id="new-deck-icon">
+        <option value="book">Libro</option>
+        <option value="sigma">Matemáticas</option>
+        <option value="atom">Física / Ciencia</option>
+        <option value="code">Código</option>
+        <option value="layers">Arquitectura</option>
+        <option value="target">Estrategia</option>
+      </select>
     </div>
     <button class="btn-primary" id="save-new-deck">Crear Mazo</button>`
   );
@@ -921,11 +1229,11 @@ function openNewDeckModal(areaId) {
     store.addDeck({
       areaId,
       name,
-      icon: document.getElementById('new-deck-icon').value.trim() || '📚',
+      icon: document.getElementById('new-deck-icon').value,
     });
     closeModal();
     renderLibrary();
-    showToast('Mazo creado ✓');
+    showToast('Mazo creado');
   });
 }
 
@@ -937,6 +1245,16 @@ function init() {
   });
 
   document.getElementById('hud-streak-btn').addEventListener('click', () => switchView('progress'));
+  document.getElementById('hud-filter-btn').addEventListener('click', openFilterModal);
+  document.getElementById('hud-undo-btn').addEventListener('click', () => {
+    const restoredId = store.undoLastReview();
+    if (restoredId) {
+      haptic(10);
+      revealedCardIds.delete(restoredId);
+      showToast('Último repaso deshecho');
+      renderFeed();
+    }
+  });
   document.getElementById('btn-new-area').addEventListener('click', openNewAreaModal);
 
   // Studio tabs
@@ -968,6 +1286,30 @@ function init() {
     runAiTutor('custom', q);
   });
 
+  // Scratchpad sheet
+  document.getElementById('sketch-sheet-close').addEventListener('click', closeSketchSheet);
+  document.getElementById('sketch-just-close').addEventListener('click', closeSketchSheet);
+  document.getElementById('sketch-sheet-backdrop').addEventListener('click', (e) => {
+    if (e.target.id === 'sketch-sheet-backdrop') closeSketchSheet();
+  });
+  document.querySelectorAll('[data-sketch-color]').forEach((dot) => {
+    dot.addEventListener('click', () => {
+      document.querySelectorAll('[data-sketch-color]').forEach((d) => d.classList.remove('active'));
+      dot.classList.add('active');
+      sketchPad?.setColor(dot.dataset.sketchColor);
+    });
+  });
+  document.getElementById('sketch-undo-btn').addEventListener('click', () => sketchPad?.undo());
+  document.getElementById('sketch-clear-btn').addEventListener('click', () => sketchPad?.clear());
+  document.getElementById('sketch-save-card').addEventListener('click', () => {
+    if (!activeSketchCardId || !sketchPad) return;
+    const dataUrl = sketchPad.toDataUrl();
+    store.updateCard(activeSketchCardId, { sketchDataUrl: dataUrl || undefined });
+    closeSketchSheet();
+    showToast(dataUrl ? 'Recuerdo visual guardado en la tarjeta' : 'Dibujo vacío limpiado');
+    renderFeed();
+  });
+
   // Generic modal
   document.getElementById('modal-close').addEventListener('click', closeModal);
   document.getElementById('modal-backdrop').addEventListener('click', (e) => {
@@ -979,7 +1321,7 @@ function init() {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 
-  // Initial render (wait briefly if KaTeX defer script is still loading)
+  // Initial render
   renderFeed();
   window.addEventListener('load', () => renderFeed());
 }
