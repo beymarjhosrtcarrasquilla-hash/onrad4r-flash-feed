@@ -56,22 +56,23 @@ async function callLLM(apiKey, model, prompt, systemInstruction = '') {
             { role: 'user', content: prompt },
           ],
           temperature: 0.45,
-          max_tokens: 1024,
+          max_tokens: 2048,
         }),
       });
 
-    let res = await callOR('openrouter/free');
+    let res = await callOR('google/gemma-4-31b-it:free');
     if (!res.ok && res.status !== 401 && res.status !== 403) {
-      res = await callOR('google/gemma-4-31b-it:free');
+      res = await callOR('openrouter/free');
     }
     if (!res.ok) {
       const errText = await res.text();
       throw new Error(`OpenRouter API (${res.status}): ${errText.slice(0, 220)}`);
     }
     const data = await res.json();
-    const text = data?.choices?.[0]?.message?.content;
+    const msg = data?.choices?.[0]?.message;
+    const text = (msg?.content || msg?.reasoning || '').trim();
     if (!text) throw new Error('Respuesta vacía de OpenRouter.');
-    return text.trim();
+    return text;
   }
 
   // 3. Google Gemini (AIza... or AQ....)

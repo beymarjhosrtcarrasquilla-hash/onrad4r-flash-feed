@@ -484,8 +484,13 @@ function bindFeedEvents(scroller, queue) {
           showToast(`Programada ${res.label} · +${rating >= 3 ? 15 : 8} XP`);
         }
 
+        // Update the rated card's DOM immediately so its new FSRS mastery/due pill is reflected live
+        const updatedCard = store.state.cards.find((c) => c.id === cid);
         const nextSlide = slideEl.nextElementSibling;
-        if (store.state.settings.autoScrollOnRate && nextSlide) {
+        if (updatedCard && store.state.settings.autoScrollOnRate && nextSlide) {
+          const idx = Number(slideEl.dataset.slideIdx);
+          slideEl.outerHTML = renderFeedSlide(updatedCard, idx);
+          bindSlideListeners(scroller.querySelector(`[data-card-id="${cid}"]`));
           scroller.scrollTo({ top: nextSlide.offsetTop, behavior: 'smooth' });
           const { dueCount, newCount } = buildFeedQueue(store.state.cards, {
             ...feedFilter,
