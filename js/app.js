@@ -420,7 +420,7 @@ function bindFeedEvents(scroller, queue) {
 
         const nextSlide = slideEl.nextElementSibling;
         if (store.state.settings.autoScrollOnRate && nextSlide) {
-          nextSlide.scrollIntoView({ behavior: 'smooth' });
+          scroller.scrollTo({ top: nextSlide.offsetTop, behavior: 'smooth' });
           const { dueCount, newCount } = buildFeedQueue(store.state.cards, {
             ...feedFilter,
             examDeckIds: getUpcomingExamDeckIds(),
