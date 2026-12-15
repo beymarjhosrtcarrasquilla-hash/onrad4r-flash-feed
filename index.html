@@ -19,6 +19,9 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 
+  <!-- Mermaid for AI diagrams & mind maps -->
+  <script defer src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js" crossorigin="anonymous"></script>
+
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
@@ -166,6 +169,7 @@
 
       <div class="ai-quick-actions">
         <button class="ai-chip" data-ai-mode="simple">Explícalo simple</button>
+        <button class="ai-chip" data-ai-mode="diagram">Diagrama visual</button>
         <button class="ai-chip" data-ai-mode="example">Dame un ejemplo</button>
         <button class="ai-chip" data-ai-mode="mnemonic">Regla mental</button>
         <button class="ai-chip" data-ai-mode="quiz">Hazme un quiz</button>
@@ -183,8 +187,8 @@
   </div>
 
   <!-- ==================== SCRATCHPAD / DRAWING SHEET ==================== -->
-  <div id="sketch-sheet-backdrop" class="sheet-backdrop hidden">
-    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="sketch-sheet-title">
+  <div id="sketch-sheet-backdrop" class="sheet-backdrop sketch-backdrop-floating hidden">
+    <div class="bottom-sheet sketch-sheet-floating" role="dialog" aria-modal="true" aria-labelledby="sketch-sheet-title">
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <div class="sheet-title-wrap">

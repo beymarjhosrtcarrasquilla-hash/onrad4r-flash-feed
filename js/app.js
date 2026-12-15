@@ -1,6 +1,6 @@
 import { store, todayKey } from './store.js';
 import { buildFeedQueue, getMasteryLevel, Rating } from './fsrs.js';
-import { explainCardWithAI, generateCardsWithAI } from './ai.js';
+import { explainCardWithAI, generateCardsWithAI, generateHintWithAI } from './ai.js';
 import { icon } from './icons.js';
 import { SketchPad } from './sketch.js';
 import {
@@ -21,6 +21,7 @@ let activeSketchCardId = null;
 let sketchPad = null;
 let cardViewStartMs = Date.now();
 const revealedCardIds = new Set();
+const hintMap = new Map(); // cardId -> hint text
 const answeredQuizMap = new Map(); // cardId -> selectedOptionIndex
 
 function haptic(ms = 12) {
@@ -270,6 +271,11 @@ function renderFeedSlide(card, idx) {
           <div class="card-front-wrap">
             <div class="card-front-text">${frontHtml}</div>
             ${quizHtml}
+            ${
+              !isRevealed && hintMap.has(card.id)
+                ? `<div class="card-hint-box"><strong>Pista:</strong> ${renderMathAndFormatting(hintMap.get(card.id))}</div>`
+                : ''
+            }
           </div>
 
           ${
@@ -311,7 +317,10 @@ function renderFeedSlide(card, idx) {
       <div class="slide-dock">
         ${
           !isRevealed
-            ? `<button class="btn-reveal" data-reveal-btn="${card.id}">${icon('eye', { size: 18 })} Mostrar respuesta</button>`
+            ? `<div class="reveal-actions-row">
+                 <button class="btn-hint" data-hint-btn="${card.id}">${icon('lightbulb', { size: 17 })} Pista</button>
+                 <button class="btn-reveal" data-reveal-btn="${card.id}">${icon('eye', { size: 18 })} Mostrar respuesta</button>
+               </div>`
             : `<div class="rating-grid">
                  <button class="rate-btn rate-again" data-rate-card="${card.id}" data-rating="${Rating.Again}">
                    <span class="rate-time">${intervals[Rating.Again].label}</span>
@@ -360,6 +369,38 @@ function bindFeedEvents(scroller, queue) {
 
     slideEl.querySelector('[data-reveal-btn]')?.addEventListener('click', () => {
       revealCard(slideEl.dataset.cardId);
+    });
+
+    slideEl.querySelector('[data-hint-btn]')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      haptic(8);
+      const cid = slideEl.dataset.cardId;
+      const card = queue.find((c) => c.id === cid);
+      if (!card) return;
+
+      if (card.hint) {
+        hintMap.set(cid, card.hint);
+      } else if (store.state.settings.geminiApiKey) {
+        const btn = slideEl.querySelector('[data-hint-btn]');
+        btn.disabled = true;
+        btn.textContent = 'Pensando...';
+        try {
+          const aiHint = await generateHintWithAI({
+            apiKey: store.state.settings.geminiApiKey,
+            model: store.state.settings.geminiModel,
+            card,
+          });
+          hintMap.set(cid, aiHint);
+        } catch {
+          hintMap.set(cid, buildLocalHint(card));
+        }
+      } else {
+        hintMap.set(cid, buildLocalHint(card));
+      }
+
+      const idx = Number(slideEl.dataset.slideIdx);
+      slideEl.outerHTML = renderFeedSlide(card, idx);
+      bindSlideListeners(scroller.querySelector(`[data-card-id="${cid}"]`));
     });
 
     slideEl.querySelectorAll('[data-quiz-card]').forEach((btn) => {
@@ -910,8 +951,11 @@ function renderStudio() {
     const s = store.state.settings;
     body.innerHTML = `
       <div class="form-group">
-        <label class="form-label">Gemini API Key (para Tutor IA y Generador)</label>
+        <label class="form-label">Gemini API Key (para Tutor IA, Pistas y Generador)</label>
         <input type="password" class="form-input" id="cfg-gemini-key" value="${escapeHtml(s.geminiApiKey || '')}" placeholder="AIza..." />
+        <p style="font-size:11.5px;color:var(--text-muted);margin:6px 0 0;">
+          Gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent);">aistudio.google.com/apikey</a> (se guarda solo en tu navegador).
+        </p>
       </div>
       <div class="form-group">
         <label class="form-label">Modelo Gemini</label>
@@ -956,6 +1000,59 @@ function renderStudio() {
   }
 }
 
+function buildLocalHint(card) {
+  if (card.type === 'cloze') {
+    const m = card.front.match(/\{\{c\d+::(.+?)(?:::([^}]+))?\}\}/);
+    if (m) {
+      if (m[2]) return m[2];
+      const clean = m[1].replace(/\\\(.*?\\\)/g, '').trim();
+      if (clean.length > 3) return `Empieza por "${clean.slice(0, 3)}..." (${clean.length} caracteres)`;
+    }
+  }
+  const plainBack = (card.back || '').replace(/\\\(.*?\\\)/g, 'fórmula').replace(/[*_`]/g, '').trim();
+  const words = plainBack.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `Empieza con: "${words.slice(0, 3).join(' ')}..."`;
+  }
+  if ((card.tags || []).length > 0) {
+    return `Relacionado con: ${card.tags.map((t) => `#${t}`).join(', ')}`;
+  }
+  return 'Piensa en el concepto clave del mazo antes de revelar.';
+}
+
+async function renderRichAiResponse(text, container) {
+  const parts = text.split(/(```mermaid[\s\S]*?```)/gi);
+  let html = '';
+  const mermaidJobs = [];
+
+  for (const part of parts) {
+    const m = part.match(/^```mermaid\s*([\s\S]*?)```$/i);
+    if (m) {
+      const id = `mmd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      html += `<div class="mermaid-box" id="${id}">Renderizando diagrama...</div>`;
+      mermaidJobs.push({ id, code: m[1].trim() });
+    } else if (part.trim()) {
+      html += `<div>${renderMathAndFormatting(part.trim())}</div>`;
+    }
+  }
+
+  container.innerHTML = html || renderMathAndFormatting(text);
+
+  if (mermaidJobs.length > 0 && window.mermaid) {
+    window.mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'loose' });
+    for (const job of mermaidJobs) {
+      const el = document.getElementById(job.id);
+      if (!el) continue;
+      try {
+        const { svg } = await window.mermaid.render(`svg-${job.id}`, job.code);
+        el.innerHTML = svg;
+      } catch {
+        el.innerHTML = `<pre style="text-align:left;font-size:11px;overflow:auto;">${escapeHtml(job.code)}</pre>`;
+      }
+    }
+  }
+}
+
 // ==================== AI TUTOR SHEET ====================
 function openAiSheet(cardId) {
   activeAiCardId = cardId;
@@ -972,11 +1069,11 @@ async function runAiTutor(mode, customQuestion = '') {
 
   if (!apiKey) {
     respBox.innerHTML =
-      '<strong>Falta tu Gemini API Key.</strong><br><br>Ve a <strong>Crear / IA → Config</strong> y pega tu clave gratuita de Google AI Studio para activar el tutor en vivo.';
+      '<strong>Falta tu Gemini API Key.</strong><br><br>1. Consíguela gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent);">aistudio.google.com/apikey</a>.<br>2. Pégala en <strong>Crear / IA → Config</strong>.<br><br>Con eso se activan las explicaciones, diagramas visuales, quizzes y pistas con IA.';
     return;
   }
 
-  respBox.innerHTML = 'Generando explicación...';
+  respBox.innerHTML = 'Generando respuesta visual...';
   try {
     const areaName = store.getArea(card.areaId)?.name || 'General';
     const deckName = store.getDeck(card.deckId)?.name || 'General';
@@ -989,7 +1086,7 @@ async function runAiTutor(mode, customQuestion = '') {
       mode,
       customQuestion,
     });
-    respBox.innerHTML = renderMathAndFormatting(text);
+    await renderRichAiResponse(text, respBox);
   } catch (err) {
     respBox.textContent = `Error: ${err.message}`;
   }

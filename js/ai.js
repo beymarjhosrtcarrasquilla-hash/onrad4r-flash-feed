@@ -45,17 +45,24 @@ async function callGemini(apiKey, model, prompt, systemInstruction = '') {
 
 export async function explainCardWithAI({ apiKey, model, card, areaName, deckName, mode = 'simple', customQuestion = '' }) {
   const sys =
-    'Eres un tutor de aprendizaje de élite (estilo Professor Ka). Respondes en español claro, conciso, directo y fácil de recordar en el celular. Usa viñetas cortas y negritas clave.';
+    'Eres un tutor de aprendizaje de élite (estilo Professor Ka). Respondes en español claro, directo y visual. Usa viñetas cortas, negritas clave, fórmulas \\( ... \\) si aplica, y cuando ayude a visualizar un proceso, relación o jerarquía, incluye un bloque ```mermaid (flowchart TD o mindmap) con etiquetas simples sin caracteres especiales.';
 
   const modePrompts = {
-    simple: `Explica esta flashcard de forma ultra clara y sin rodeos (máximo 4 líneas).\nÁrea: ${areaName} / ${deckName}\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
+    simple: `Explica esta flashcard de forma ultra clara y sin rodeos. Si ayuda a entenderlo mejor, incluye una analogía breve o un mini esquema.\nÁrea: ${areaName} / ${deckName}\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
+    diagram: `Crea un diagrama visual en formato \`\`\`mermaid (usa flowchart TD o mindmap con nodos cortos y claros, máximo 7 nodos) que explique el concepto o proceso de esta flashcard, seguido de 2 líneas de resumen.\nÁrea: ${areaName} / ${deckName}\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
     example: `Dame un ejemplo práctico y concreto (o caso real / fragmento de código si aplica) para entender esta flashcard:\nÁrea: ${areaName} / ${deckName}\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
     mnemonic: `Crea una regla mnemotécnica, analogía memorable o truco mental corto para nunca olvidar esta flashcard:\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
-    quiz: `Basado en esta flashcard, hazme 1 pregunta corta de aplicación (tipo caso real o pregunta trampa) para comprobar si de verdad lo entendí. Al final pon "💡 Pista:" sin regalar la respuesta completa.\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
+    quiz: `Basado en esta flashcard, hazme 1 pregunta corta de aplicación (tipo caso real o pregunta trampa) para comprobar si de verdad lo entendí. Al final pon "Pista:" sin regalar la respuesta completa.\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
     custom: `Contexto de la flashcard (${areaName} / ${deckName}):\nPregunta: ${card.front}\nRespuesta: ${card.back}\n\nPregunta del estudiante: ${customQuestion}`,
   };
 
   const prompt = modePrompts[mode] || modePrompts.simple;
+  return callGemini(apiKey, model, prompt, sys);
+}
+
+export async function generateHintWithAI({ apiKey, model, card }) {
+  const sys = 'Eres un tutor socrático. Das pistas de 1 sola línea sin revelar la respuesta directa.';
+  const prompt = `Dame una pista corta (máximo 15 palabras) para ayudar al estudiante a recordar la respuesta sin decirla directamente.\nPregunta: ${card.front}\nRespuesta: ${card.back}`;
   return callGemini(apiKey, model, prompt, sys);
 }
 
