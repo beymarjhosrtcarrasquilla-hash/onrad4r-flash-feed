@@ -40,42 +40,54 @@ async function callLLM(apiKey, model, prompt, systemInstruction = '') {
 
   // 2. OpenRouter (sk-or-...)
   if (cleanKey.startsWith('sk-or-')) {
-    const callOR = (orModel) =>
-      fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${cleanKey}`,
-          'HTTP-Referer': window.location.origin,
-          'X-Title': 'RADAR FlashFeed',
-        },
-        body: JSON.stringify({
-          model: orModel,
-          messages: [
-            ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
-            { role: 'user', content: prompt },
-          ],
-          temperature: 0.45,
-          max_tokens: 2048,
-        }),
-      });
+    const callOR = async (orModel) => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 20000);
+      try {
+        const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          signal: ctrl.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${cleanKey}`,
+            'HTTP-Referer': window.location.origin,
+            'X-Title': 'RADAR FlashFeed',
+          },
+          body: JSON.stringify({
+            model: orModel,
+            messages: [
+              ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
+              { role: 'user', content: prompt },
+            ],
+            temperature: 0.45,
+            max_tokens: 3072,
+          }),
+        });
+        if (!res.ok) {
+          const errText = await res.text();
+          return { ok: false, status: res.status, error: `OpenRouter API (${res.status}): ${errText.slice(0, 220)}` };
+        }
+        const data = await res.json();
+        const raw = data?.choices?.[0]?.message?.content || '';
+        const text = raw.replace(/<(?:think|thought)>[\s\S]*?<\/(?:think|thought)>/gi, '').trim();
+        if (!text) return { ok: false, status: 500, error: 'Respuesta vacía de OpenRouter.' };
+        return { ok: true, text };
+      } catch (e) {
+        return { ok: false, status: 0, error: e?.name === 'AbortError' ? 'Tiempo de espera agotado en OpenRouter.' : (e?.message || 'Error de red') };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
 
-    let res = await callOR('google/gemma-4-31b-it:free');
-    if (!res.ok && res.status !== 401 && res.status !== 403) {
-      res = await callOR('google/gemma-4-26b-a4b-it:free');
+    const models = ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free', 'openrouter/free'];
+    let lastErr = 'Error desconocido en OpenRouter.';
+    for (const m of models) {
+      const out = await callOR(m);
+      if (out.ok) return out.text;
+      lastErr = out.error;
+      if (out.status === 401 || out.status === 403) break;
     }
-    if (!res.ok && res.status !== 401 && res.status !== 403) {
-      res = await callOR('openrouter/free');
-    }
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`OpenRouter API (${res.status}): ${errText.slice(0, 220)}`);
-    }
-    const data = await res.json();
-    const msg = data?.choices?.[0]?.message;
-    const text = (msg?.content || msg?.reasoning || '').trim();
-    if (!text) throw new Error('Respuesta vacía de OpenRouter.');
-    return text;
+    throw new Error(lastErr);
   }
 
   // 3. Google Gemini (AIza... or AQ....)
@@ -127,7 +139,7 @@ async function callLLM(apiKey, model, prompt, systemInstruction = '') {
 
 export async function explainCardWithAI({ apiKey, model, card, areaName, deckName, mode = 'simple', customQuestion = '' }) {
   const sys =
-    'Eres un tutor de aprendizaje de élite. Tu objetivo es optimizar la comprensión rápida en español claro y visual. Reglas de formato: (1) Empieza directo con la idea central en 1 frase; (2) Pon **negrita** SOLO en las 3 a 6 palabras clave más importantes para que destaquen en color; (3) Usa viñetas cortas (- ) y títulos cortos (### Título) sin dejar líneas vacías de más; (4) Termina con una caja resumen usando "> Clave: ..."; (5) Usa fórmulas \\( ... \\) si aplica, y un bloque ```mermaid (flowchart TD o mindmap, etiquetas simples) cuando ayude a visualizar un proceso o relación.';
+    'Eres un tutor claro y directo. Responde SIEMPRE en español. Usa ### para títulos cortos, **negrita** en las palabras clave principales, viñetas (- ), > Clave: para el resumen final, fórmulas \\( ... \\) si aplica, y ```mermaid (flowchart TD o mindmap simple) cuando ayude a visualizar.';
 
   const modePrompts = {
     simple: `Explica esta flashcard de forma ultra clara y sin rodeos. Si ayuda a entenderlo mejor, incluye una analogía breve o un mini esquema.\nÁrea: ${areaName} / ${deckName}\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
