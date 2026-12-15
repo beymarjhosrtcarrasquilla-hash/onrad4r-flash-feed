@@ -398,32 +398,41 @@ function bindFeedEvents(scroller, queue) {
       const card = queue.find((c) => c.id === cid);
       if (!card) return;
 
+      const rerender = () => {
+        const cur = scroller.querySelector(`[data-card-id="${cid}"]`);
+        if (!cur) return;
+        cur.outerHTML = renderFeedSlide(card, Number(cur.dataset.slideIdx));
+        bindSlideListeners(scroller.querySelector(`[data-card-id="${cid}"]`));
+      };
+      if (hintMap.has(cid)) {
+        hintMap.delete(cid); // alternar: ocultar
+        rerender();
+        return;
+      }
       if (card.hint) {
         hintMap.set(cid, card.hint);
-      } else if (store.state.settings.geminiApiKey) {
-        const btn = slideEl.querySelector('[data-hint-btn]');
+        rerender();
+        return;
+      }
+      let newHint = null;
+      const btn = slideEl.querySelector('[data-hint-btn]');
+      if (store.state.settings.geminiApiKey) {
         btn.disabled = true;
         btn.textContent = 'Pensando...';
         try {
-          const aiHint = await generateHintWithAI({
-            apiKey: store.state.settings.geminiApiKey,
-            model: store.state.settings.geminiModel,
-            card,
-          });
-          hintMap.set(cid, aiHint);
-          store.updateCard(cid, { hint: aiHint });
+          const raw = await Promise.race([
+            generateHintWithAI({ apiKey: store.state.settings.geminiApiKey, model: store.state.settings.geminiModel, card }),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 12000)),
+          ]);
+          newHint = String(raw || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
         } catch {
-          const localHint = buildLocalHint(card);
-          hintMap.set(cid, localHint);
+          newHint = null;
         }
-      } else {
-        const localHint = buildLocalHint(card);
-        hintMap.set(cid, localHint);
       }
-
-      const idx = Number(slideEl.dataset.slideIdx);
-      slideEl.outerHTML = renderFeedSlide(card, idx);
-      bindSlideListeners(scroller.querySelector(`[data-card-id="${cid}"]`));
+      if (!newHint) newHint = buildLocalHint(card);
+      hintMap.set(cid, newHint);
+      rerender();
+      try { card.hint = newHint; store.updateCard(cid, { hint: newHint }); } catch {}
     });
 
     slideEl.querySelectorAll('[data-quiz-card]').forEach((btn) => {
@@ -1102,7 +1111,7 @@ function renderStudio() {
       <button class="btn-secondary" id="btn-test-ai" style="margin-bottom:10px;">Probar conexión IA ahora</button>
       <div id="cfg-test-result" style="font-size:12px;color:var(--text-muted);margin-bottom:12px;"></div>
       <button class="btn-secondary" id="btn-reset-seed" style="color:#fca5a5;">Restaurar mazos de ejemplo</button>
-      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v14</p>`;
+      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v15</p>`;
 
     document.getElementById('btn-save-cfg').addEventListener('click', () => {
       store.updateSettings({

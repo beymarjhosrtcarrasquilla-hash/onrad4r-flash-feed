@@ -144,7 +144,7 @@ export async function explainCardWithAI({ apiKey, model, card, areaName, deckNam
 
 export async function generateHintWithAI({ apiKey, model, card }) {
   const sys = 'Eres un tutor socrático. Das pistas de 1 sola línea sin revelar la respuesta directa.';
-  const prompt = `Dame una pista corta (máximo 15 palabras) para ayudar al estudiante a recordar la respuesta sin decirla directamente.\nPregunta: ${card.front}\nRespuesta: ${card.back}`;
+  const prompt = `Responde SOLO en español, sin razonamiento, una sola línea. Dame una pista corta (máximo 15 palabras) para ayudar al estudiante a recordar la respuesta sin decirla directamente.\nPregunta: ${card.front}\nRespuesta: ${card.back}`;
   return callLLM(apiKey, model, prompt, sys);
 }
 
