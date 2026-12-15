@@ -47,7 +47,7 @@ async function callLLM(apiKey, model, prompt, systemInstruction = '') {
         Authorization: `Bearer ${cleanKey}`,
       },
       body: JSON.stringify({
-        model: 'google/gemini-2.0-flash-exp:free',
+        model: 'openrouter/free',
         messages: [
           ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
           { role: 'user', content: prompt },
