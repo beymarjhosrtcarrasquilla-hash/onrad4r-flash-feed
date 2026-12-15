@@ -1250,6 +1250,48 @@ body {
   max-height: 52dvh;
   box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.8);
   border-top: 1px solid var(--border-strong);
+  transition: max-height 0.25s ease, height 0.25s ease;
+}
+
+.ai-sheet-floating.ai-sheet-expanded {
+  max-height: 88dvh;
+  height: 88dvh;
+}
+
+.ai-msg-user {
+  align-self: flex-end;
+  background: var(--accent-soft);
+  border: 1px solid rgba(132, 204, 22, 0.35);
+  color: var(--text);
+  padding: 8px 12px;
+  border-radius: 12px 12px 2px 12px;
+  font-size: 13px;
+  margin: 6px 0 10px;
+  max-width: 88%;
+}
+
+.ai-msg-ai {
+  padding: 4px 0 10px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 10px;
+}
+
+.ai-msg-ai:last-child {
+  border-bottom: none;
+  margin-bottom: 0;
+}
+
+.ai-response-box h4 {
+  margin: 10px 0 4px;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.ai-response-box hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 10px 0;
 }
 
 .sketch-canvas-wrap {

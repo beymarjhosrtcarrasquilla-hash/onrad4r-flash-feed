@@ -62,6 +62,9 @@ async function callLLM(apiKey, model, prompt, systemInstruction = '') {
 
     let res = await callOR('google/gemma-4-31b-it:free');
     if (!res.ok && res.status !== 401 && res.status !== 403) {
+      res = await callOR('google/gemma-4-26b-a4b-it:free');
+    }
+    if (!res.ok && res.status !== 401 && res.status !== 403) {
       res = await callOR('openrouter/free');
     }
     if (!res.ok) {

@@ -44,6 +44,9 @@ function escapeHtml(str = '') {
 
 function renderMathAndFormatting(rawText = '') {
   let html = escapeHtml(rawText);
+  // Headings (### / ##) and horizontal rules (---)
+  html = html.replace(/^#{2,3}\s+(.+)$/gm, '<h4>$1</h4>');
+  html = html.replace(/^---$/gm, '<hr>');
   // Inline code `...`
   html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
   // Bold **...**
@@ -1099,7 +1102,7 @@ function renderStudio() {
       <button class="btn-secondary" id="btn-test-ai" style="margin-bottom:10px;">Probar conexión IA ahora</button>
       <div id="cfg-test-result" style="font-size:12px;color:var(--text-muted);margin-bottom:12px;"></div>
       <button class="btn-secondary" id="btn-reset-seed" style="color:#fca5a5;">Restaurar mazos de ejemplo</button>
-      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v11</p>`;
+      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v14</p>`;
 
     document.getElementById('btn-save-cfg').addEventListener('click', () => {
       store.updateSettings({
@@ -1168,10 +1171,9 @@ function buildLocalHint(card) {
   return 'Piensa en el concepto clave del mazo antes de revelar.';
 }
 
-async function renderRichAiResponse(text, container) {
+async function renderRichAiTextToHtml(text, mermaidJobs) {
   const parts = text.split(/(```mermaid[\s\S]*?```)/gi);
   let html = '';
-  const mermaidJobs = [];
 
   for (const part of parts) {
     const m = part.match(/^```mermaid\s*([\s\S]*?)```$/i);
@@ -1183,8 +1185,30 @@ async function renderRichAiResponse(text, container) {
       html += `<div>${renderMathAndFormatting(part.trim())}</div>`;
     }
   }
+  return html || renderMathAndFormatting(text);
+}
 
-  container.innerHTML = html || renderMathAndFormatting(text);
+async function renderAiHistory(card, container) {
+  const history = card?.aiHistory || [];
+  if (history.length === 0) {
+    container.innerHTML =
+      '<p class="ai-placeholder">Elige una acción rápida arriba o escribe tu duda abajo sobre esta tarjeta.</p>';
+    return;
+  }
+
+  const mermaidJobs = [];
+  const blocks = [];
+  for (const entry of history) {
+    if (entry.role === 'user') {
+      blocks.push(`<div class="ai-msg-user">${escapeHtml(entry.text)}</div>`);
+    } else {
+      const bodyHtml = await renderRichAiTextToHtml(entry.text, mermaidJobs);
+      blocks.push(`<div class="ai-msg-ai">${bodyHtml}</div>`);
+    }
+  }
+
+  container.innerHTML = `<div style="display:flex;flex-direction:column;">${blocks.join('')}</div>`;
+  container.scrollTop = container.scrollHeight;
 
   if (mermaidJobs.length > 0 && window.mermaid) {
     window.mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'loose' });
@@ -1204,8 +1228,9 @@ async function renderRichAiResponse(text, container) {
 // ==================== AI TUTOR SHEET ====================
 function openAiSheet(cardId) {
   activeAiCardId = cardId;
-  document.getElementById('ai-sheet-response').innerHTML =
-    '<p class="ai-placeholder">Elige una acción rápida arriba o escribe tu duda abajo sobre esta tarjeta.</p>';
+  const card = store.state.cards.find((c) => c.id === cardId);
+  const respBox = document.getElementById('ai-sheet-response');
+  renderAiHistory(card, respBox);
   document.getElementById('ai-sheet-backdrop').classList.remove('hidden');
 }
 
@@ -1217,11 +1242,31 @@ async function runAiTutor(mode, customQuestion = '') {
 
   if (!apiKey) {
     respBox.innerHTML =
-      '<strong>Falta tu Gemini API Key.</strong><br><br>1. Consíguela gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent);">aistudio.google.com/apikey</a>.<br>2. Pégala en <strong>Crear / IA → Config</strong>.<br><br>Con eso se activan las explicaciones, diagramas visuales, quizzes y pistas con IA.';
+      '<strong>Falta tu API Key de IA.</strong><br><br>Ve a <strong>Crear / IA → Config</strong> y pega tu clave de OpenRouter (<code>sk-or-...</code>) o Groq (<code>gsk_...</code>).';
     return;
   }
 
-  respBox.innerHTML = 'Generando respuesta visual...';
+  const modeLabels = {
+    simple: 'Explícalo simple',
+    diagram: 'Diagrama visual',
+    example: 'Dame un ejemplo',
+    mnemonic: 'Regla mental',
+    quiz: 'Hazme un quiz',
+    custom: customQuestion,
+  };
+
+  const userLabel = modeLabels[mode] || 'Consulta';
+  const prevHistory = Array.isArray(card.aiHistory) ? [...card.aiHistory] : [];
+  prevHistory.push({ role: 'user', text: userLabel });
+  store.updateCard(card.id, { aiHistory: prevHistory });
+  await renderAiHistory(card, respBox);
+
+  const loadingEl = document.createElement('div');
+  loadingEl.className = 'ai-msg-ai';
+  loadingEl.textContent = 'Pensando respuesta...';
+  respBox.firstElementChild?.appendChild(loadingEl);
+  respBox.scrollTop = respBox.scrollHeight;
+
   try {
     const areaName = store.getArea(card.areaId)?.name || 'General';
     const deckName = store.getDeck(card.deckId)?.name || 'General';
@@ -1234,9 +1279,12 @@ async function runAiTutor(mode, customQuestion = '') {
       mode,
       customQuestion,
     });
-    await renderRichAiResponse(text, respBox);
+    const nextHistory = [...(card.aiHistory || []), { role: 'ai', text }];
+    store.updateCard(card.id, { aiHistory: nextHistory });
+    await renderAiHistory(card, respBox);
   } catch (err) {
-    respBox.textContent = `Error: ${err.message}`;
+    loadingEl.style.color = '#fca5a5';
+    loadingEl.textContent = `Error: ${err.message}`;
   }
 }
 
@@ -1580,6 +1628,19 @@ function init() {
   // AI sheet
   document.getElementById('ai-sheet-close').addEventListener('click', () => {
     document.getElementById('ai-sheet-backdrop').classList.add('hidden');
+  });
+  document.getElementById('ai-sheet-expand').addEventListener('click', () => {
+    const sheet = document.querySelector('.ai-sheet-floating');
+    const expanded = sheet.classList.toggle('ai-sheet-expanded');
+    document.getElementById('ai-sheet-expand').innerHTML = icon(expanded ? 'minimize' : 'maximize', { size: 14 });
+  });
+  document.getElementById('ai-sheet-clear').addEventListener('click', () => {
+    if (!activeAiCardId) return;
+    const card = store.state.cards.find((c) => c.id === activeAiCardId);
+    if (!card) return;
+    store.updateCard(card.id, { aiHistory: [] });
+    renderAiHistory(card, document.getElementById('ai-sheet-response'));
+    showToast('Chat de esta tarjeta limpiado');
   });
   document.getElementById('ai-sheet-backdrop').addEventListener('click', (e) => {
     if (e.target.id === 'ai-sheet-backdrop') {
