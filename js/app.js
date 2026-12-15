@@ -1015,7 +1015,7 @@ function renderStudio() {
 
     document.getElementById('btn-run-ai-gen').addEventListener('click', async () => {
       const apiKey = store.state.settings.geminiApiKey;
-      if (!apiKey) {
+      if (!apiKey && mode !== 'image') {
         showToast('Configura primero tu Gemini API Key en Config');
         currentStudioTab = 'settings';
         renderStudio();
@@ -1201,7 +1201,7 @@ function renderStudio() {
       <button class="btn-secondary" id="btn-test-ai" style="margin-bottom:10px;">Probar conexión IA ahora</button>
       <div id="cfg-test-result" style="font-size:12px;color:var(--text-muted);margin-bottom:12px;"></div>
       <button class="btn-secondary" id="btn-reset-seed" style="color:#fca5a5;">Restaurar mazos de ejemplo</button>
-      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v19</p>`;
+      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v20</p>`;
 
     document.getElementById('btn-save-cfg').addEventListener('click', () => {
       store.updateSettings({
@@ -1317,13 +1317,15 @@ function sanitizeMermaidCode(code = '') {
 
 async function fetchWikiImage(query) {
   const searchWiki = async (lang) => {
-    const url = `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=4&prop=pageimages&piprop=thumbnail&pithumbsize=640&format=json&origin=*`;
+    const url = `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=4&prop=pageimages|extracts&piprop=thumbnail&pithumbsize=640&exintro=1&explaintext=1&exsentences=1&format=json&origin=*`;
     const res = await fetch(url);
     if (!res.ok) return null;
     const data = await res.json();
     const pages = Object.values(data?.query?.pages || {});
     const withImg = pages.find((pg) => pg.thumbnail?.source);
-    return withImg ? { url: withImg.thumbnail.source, title: withImg.title } : null;
+    return withImg
+      ? { url: withImg.thumbnail.source, title: withImg.title, extract: (withImg.extract || '').trim() }
+      : null;
   };
   try {
     return (await searchWiki('es')) || (await searchWiki('en'));
@@ -1389,7 +1391,7 @@ async function renderAiHistory(card, container) {
       const cur = document.getElementById(job.id);
       if (!cur) return;
       if (found) {
-        cur.innerHTML = `<img src="${escapeHtml(found.url)}" alt="${escapeHtml(found.title)}" data-zoom-wiki /><div class="ai-web-img-cap">Wikipedia: ${escapeHtml(found.title)}</div>`;
+        cur.innerHTML = `<img src="${escapeHtml(found.url)}" alt="${escapeHtml(found.title)}" data-zoom-wiki /><div class="ai-web-img-cap"><strong>${escapeHtml(found.title)}</strong>${found.extract ? ` — ${escapeHtml(found.extract)}` : }</div>`;
         cur.querySelector('[data-zoom-wiki]')?.addEventListener('click', () => {
           openModal(found.title, `<div style="text-align:center;"><img src="${escapeHtml(found.url)}" style="max-width:100%;max-height:72vh;border-radius:12px;" /></div>`);
         });
@@ -1465,17 +1467,29 @@ async function runAiTutor(mode, customQuestion = '') {
 
   aiBusyCardIds.add(targetCardId);
   try {
-    const areaName = store.getArea(card.areaId)?.name || 'General';
-    const deckName = store.getDeck(card.deckId)?.name || 'General';
-    const text = await explainCardWithAI({
-      apiKey,
-      model: store.state.settings.geminiModel,
-      card,
-      areaName,
-      deckName,
-      mode,
-      customQuestion,
-    });
+    let text = '';
+    if (mode === 'image') {
+      const cleanQ = (card.front || '')
+        .replace(/\{\{c\d+::(.*?)\}\}/g, '$1')
+        .replace(/\\\(.*?\\\)/g, '')
+        .replace(/[¿?¡!]/g, '')
+        .replace(/^(qué es la|qué es el|qué establece la|qué significa|cuál es la|cuál es el)\s+/i, '')
+        .trim()
+        .slice(0, 70);
+      text = `[[IMG: ${cleanQ || store.getDeck(card.deckId)?.name || 'ciencia'}]]`;
+    } else {
+      const areaName = store.getArea(card.areaId)?.name || 'General';
+      const deckName = store.getDeck(card.deckId)?.name || 'General';
+      text = await explainCardWithAI({
+        apiKey,
+        model: store.state.settings.geminiModel,
+        card,
+        areaName,
+        deckName,
+        mode,
+        customQuestion,
+      });
+    }
     const latestCard = store.state.cards.find((c) => c.id === targetCardId);
     if (!latestCard) return;
     const nextHistory = [...(latestCard.aiHistory || []), { role: 'ai', text }];
