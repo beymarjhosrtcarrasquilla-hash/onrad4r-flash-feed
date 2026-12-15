@@ -1,5 +1,5 @@
 import { store, todayKey } from './store.js';
-import { buildFeedQueue, getMasteryLevel, Rating } from './fsrs.js';
+import { buildFeedQueue, getMasteryLevel, Rating, formatInterval, State } from './fsrs.js';
 import { explainCardWithAI, generateCardsWithAI, generateHintWithAI } from './ai.js';
 import { icon } from './icons.js';
 import { SketchPad } from './sketch.js';
@@ -252,6 +252,9 @@ function renderFeedSlide(card, idx) {
     ? `<div class="card-sketch-preview"><img src="${card.sketchDataUrl}" alt="Recuerdo visual guardado" /></div>`
     : '';
 
+  const isScheduledAhead = card.fsrs && card.fsrs.state !== State.New && card.fsrs.due > Date.now();
+  const aheadLabel = isScheduledAhead ? ` · ${formatInterval((card.fsrs.due - Date.now()) / 60000)}` : '';
+
   return `
     <article class="feed-slide" data-card-id="${card.id}" data-slide-idx="${idx}">
       <div class="slide-meta-row">
@@ -259,7 +262,9 @@ function renderFeedSlide(card, idx) {
           <span style="color:${area.color};display:inline-flex;">${icon(area.icon, { size: 14 })}</span>
           <span>${escapeHtml(deck.name)}</span>
         </div>
-        <span class="mastery-badge mastery-${mastery}">${masteryLabels[mastery]}</span>
+        <button class="mastery-badge mastery-${mastery}" data-fsrs-inspect="${card.id}" title="Ver estado de repetición espaciada">
+          ${masteryLabels[mastery]}${aheadLabel}
+        </button>
       </div>
 
       <div class="slide-stage">
@@ -425,6 +430,11 @@ function bindFeedEvents(scroller, queue) {
       const btn = slideEl.querySelector('[data-fav]');
       btn.classList.toggle('fav-active', card.favorite);
       btn.querySelector('.rail-icon').innerHTML = icon('star', { size: 18, filled: card.favorite });
+    });
+
+    slideEl.querySelector('[data-fsrs-inspect]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openFsrsInspectorModal(slideEl.dataset.cardId);
     });
 
     slideEl.querySelector('[data-sketch-open]')?.addEventListener('click', () => {
@@ -690,6 +700,52 @@ function renderProgress() {
     })
     .join('');
 
+  // Compute FSRS upcoming schedule & mastery distribution
+  const nowMs = Date.now();
+  const buckets = {
+    today: 0,
+    tomorrow: 0,
+    days2_3: 0,
+    days4_7: 0,
+    later: 0,
+  };
+  const masteryCounts = { new: 0, learning: 0, young: 0, mastered: 0 };
+
+  for (const c of store.state.cards) {
+    masteryCounts[getMasteryLevel(c)] += 1;
+    const st = c.fsrs?.state ?? State.New;
+    const due = c.fsrs?.due ?? nowMs;
+    if (st === State.New || due <= nowMs) {
+      buckets.today += 1;
+    } else {
+      const diffDays = (due - nowMs) / 86400000;
+      if (diffDays <= 1.5) buckets.tomorrow += 1;
+      else if (diffDays <= 3.5) buckets.days2_3 += 1;
+      else if (diffDays <= 7.5) buckets.days4_7 += 1;
+      else buckets.later += 1;
+    }
+  }
+
+  const maxBucket = Math.max(1, ...Object.values(buckets));
+  const scheduleRows = [
+    { label: 'Listas hoy', count: buckets.today, color: '#84cc16' },
+    { label: 'Mañana', count: buckets.tomorrow, color: '#38bdf8' },
+    { label: '2–3 días', count: buckets.days2_3, color: '#38bdf8' },
+    { label: '4–7 días', count: buckets.days4_7, color: '#10b981' },
+    { label: '+7 días', count: buckets.later, color: '#10b981' },
+  ]
+    .map(
+      (r) => `
+      <div class="schedule-row">
+        <span class="schedule-label">${r.label}</span>
+        <div class="schedule-bar-wrap">
+          <div class="schedule-bar-fill" style="width:${Math.round((r.count / maxBucket) * 100)}%;background:${r.color}"></div>
+        </div>
+        <span class="schedule-count">${r.count}</span>
+      </div>`
+    )
+    .join('');
+
   document.getElementById('progress-content').innerHTML = `
     <div class="stat-card">
       <div class="stat-card-title"><span>${icon('zap', { size: 15 })} Racha activa</span><span>Meta: ${store.state.settings.dailyGoal}/día</span></div>
@@ -719,6 +775,17 @@ function renderProgress() {
       <div class="kpi-box">
         <span class="kpi-val">${info.retentionRate}%</span>
         <span class="kpi-lbl">Retención</span>
+      </div>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-card-title"><span>${icon('calendar', { size: 15 })} Calendario de repasos (FSRS)</span><span>${store.state.cards.length} total</span></div>
+      ${scheduleRows}
+      <div class="fsrs-stepper" style="margin-top:12px;margin-bottom:0;">
+        <div class="fsrs-step ${masteryCounts.new > 0 ? 'active' : ''}">Nuevas<br>${masteryCounts.new}</div>
+        <div class="fsrs-step ${masteryCounts.learning > 0 ? 'active' : ''}">Aprendiendo<br>${masteryCounts.learning}</div>
+        <div class="fsrs-step ${masteryCounts.young > 0 ? 'active' : ''}">Jóvenes<br>${masteryCounts.young}</div>
+        <div class="fsrs-step ${masteryCounts.mastered > 0 ? 'active' : ''}">Dominadas<br>${masteryCounts.mastered}</div>
       </div>
     </div>
 
@@ -1121,6 +1188,73 @@ function openModal(title, bodyHtml) {
 
 function closeModal() {
   document.getElementById('modal-backdrop').classList.add('hidden');
+}
+
+function openFsrsInspectorModal(cardId) {
+  const card = store.state.cards.find((c) => c.id === cardId);
+  if (!card) return;
+  const deck = store.getDeck(card.deckId);
+  const deckStats = deck ? store.getDeckStats(deck.id) : { total: 0, pending: 0, mastered: 0 };
+  const mastery = getMasteryLevel(card);
+  const mem = card.fsrs || { state: State.New, stability: 0, difficulty: 5, reps: 0, lapses: 0, due: Date.now() };
+  const nowMs = Date.now();
+
+  let nextText = 'Lista ahora (Nueva)';
+  if (mem.state !== State.New) {
+    if (mem.due <= nowMs) {
+      nextText = 'Vencida · Lista ahora';
+    } else {
+      const mins = (mem.due - nowMs) / 60000;
+      const dateStr = new Date(mem.due).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
+      nextText = `${formatInterval(mins)} (${dateStr})`;
+    }
+  }
+
+  const retPct =
+    mem.state === State.New
+      ? '—'
+      : `${Math.round(store.fsrs.retrievability(card, nowMs) * 100)}%`;
+
+  openModal(
+    'Estado Espaciado (FSRS)',
+    `
+    <div class="fsrs-stepper">
+      <div class="fsrs-step ${mastery === 'new' ? 'active' : ''}">Nueva</div>
+      <div class="fsrs-step ${mastery === 'learning' ? 'active' : ''}">Aprendiendo</div>
+      <div class="fsrs-step ${mastery === 'young' ? 'active' : ''}">Joven</div>
+      <div class="fsrs-step ${mastery === 'mastered' ? 'active' : ''}">Dominada</div>
+    </div>
+
+    <div class="fsrs-metrics-grid">
+      <div class="fsrs-metric-box">
+        <span class="fsrs-metric-val">${nextText}</span>
+        <span class="fsrs-metric-lbl">Próximo repaso</span>
+      </div>
+      <div class="fsrs-metric-box">
+        <span class="fsrs-metric-val">${retPct}</span>
+        <span class="fsrs-metric-lbl">Retención estimada hoy</span>
+      </div>
+      <div class="fsrs-metric-box">
+        <span class="fsrs-metric-val">${mem.stability ? `${mem.stability.toFixed(1)}d` : '—'}</span>
+        <span class="fsrs-metric-lbl">Estabilidad de memoria</span>
+      </div>
+      <div class="fsrs-metric-box">
+        <span class="fsrs-metric-val">${mem.difficulty ? `${mem.difficulty.toFixed(1)} / 10` : '—'}</span>
+        <span class="fsrs-metric-lbl">Dificultad · ${mem.reps || 0} rep. / ${mem.lapses || 0} olv.</span>
+      </div>
+    </div>
+
+    ${
+      deck
+        ? `<div class="fsrs-metric-box" style="margin-bottom:12px;">
+             <span class="fsrs-metric-lbl">Progreso del tema: <strong>${escapeHtml(deck.name)}</strong></span>
+             <span class="fsrs-metric-val" style="font-size:14px;margin-top:4px;">${deckStats.mastered} dominadas · ${deckStats.pending} pendientes · ${deckStats.total} totales</span>
+           </div>`
+        : ''
+    }
+    <button class="btn-primary" id="fsrs-close-btn">Entendido</button>`
+  );
+  document.getElementById('fsrs-close-btn').addEventListener('click', closeModal);
 }
 
 function openFilterModal() {

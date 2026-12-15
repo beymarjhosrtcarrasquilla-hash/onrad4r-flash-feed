@@ -8,9 +8,10 @@ async function callGemini(apiKey, model, prompt, systemInstruction = '') {
     throw new Error('NO_API_KEY');
   }
 
+  const cleanKey = apiKey.trim();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model || 'gemini-2.5-flash'
-  )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+  )}:generateContent`;
 
   const body = {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -26,7 +27,10 @@ async function callGemini(apiKey, model, prompt, systemInstruction = '') {
 
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': cleanKey,
+    },
     body: JSON.stringify(body),
   });
 
