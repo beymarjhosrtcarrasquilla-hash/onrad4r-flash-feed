@@ -1002,7 +1002,7 @@ function renderStudio() {
 
     document.getElementById('btn-run-ai-gen').addEventListener('click', async () => {
       const apiKey = store.state.settings.geminiApiKey;
-      if (!apiKey && mode !== 'image') {
+      if (!apiKey) {
         showToast('Configura primero tu Gemini API Key en Config');
         currentStudioTab = 'settings';
         renderStudio();
@@ -1188,7 +1188,7 @@ function renderStudio() {
       <button class="btn-secondary" id="btn-test-ai" style="margin-bottom:10px;">Probar conexión IA ahora</button>
       <div id="cfg-test-result" style="font-size:12px;color:var(--text-muted);margin-bottom:12px;"></div>
       <button class="btn-secondary" id="btn-reset-seed" style="color:#fca5a5;">Restaurar mazos de ejemplo</button>
-      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v22</p>`;
+      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v23</p>`;
 
     document.getElementById('btn-save-cfg').addEventListener('click', () => {
       store.updateSettings({
@@ -1403,7 +1403,7 @@ async function renderAiHistory(card, container) {
       const cur = document.getElementById(job.id);
       if (!cur) return;
       if (found) {
-        cur.innerHTML = `<img src="${escapeHtml(found.url)}" alt="${escapeHtml(found.title)}" data-zoom-wiki /><div class="ai-web-img-cap"><strong>${escapeHtml(found.title)}</strong>${found.extract ? ` — ${escapeHtml(found.extract)}` : }</div>`;
+        cur.innerHTML = `<img src="${escapeHtml(found.url)}" alt="${escapeHtml(found.title)}" data-zoom-wiki /><div class="ai-web-img-cap"><strong>${escapeHtml(found.title)}</strong>${found.extract ? ` — ${escapeHtml(found.extract)}` : ''}</div>`;
         cur.querySelector('[data-zoom-wiki]')?.addEventListener('click', () => {
           openModal(found.title, `<div style="text-align:center;"><img src="${escapeHtml(found.url)}" style="max-width:100%;max-height:72vh;border-radius:12px;" /></div>`);
         });
@@ -1445,7 +1445,7 @@ async function runAiTutor(mode, customQuestion = '') {
   const respBox = document.getElementById('ai-sheet-response');
   const apiKey = store.state.settings.geminiApiKey;
 
-  if (!apiKey) {
+  if (!apiKey && mode !== 'image') {
     respBox.innerHTML =
       '<strong>Falta tu API Key de IA.</strong><br><br>Ve a <strong>Crear / IA → Config</strong> y pega tu clave de OpenRouter (<code>sk-or-...</code>) o Groq (<code>gsk_...</code>).';
     return;
