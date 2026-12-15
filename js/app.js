@@ -51,8 +51,19 @@ function renderMathAndFormatting(rawText = '') {
   // Italic *...*
   html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
 
-  // Render \( ... \) with KaTeX if loaded
+  // Render \[ ... \] display math and \( ... \) inline math with KaTeX if loaded
   if (window.katex) {
+    html = html.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => {
+      try {
+        const unescaped = tex
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&amp;/g, '&');
+        return window.katex.renderToString(unescaped, { throwOnError: false, displayMode: true });
+      } catch {
+        return `\\[${tex}\\]`;
+      }
+    });
     html = html.replace(/\\\((.+?)\\\)/g, (_, tex) => {
       try {
         const unescaped = tex
@@ -397,11 +408,14 @@ function bindFeedEvents(scroller, queue) {
             card,
           });
           hintMap.set(cid, aiHint);
+          store.updateCard(cid, { hint: aiHint });
         } catch {
-          hintMap.set(cid, buildLocalHint(card));
+          const localHint = buildLocalHint(card);
+          hintMap.set(cid, localHint);
         }
       } else {
-        hintMap.set(cid, buildLocalHint(card));
+        const localHint = buildLocalHint(card);
+        hintMap.set(cid, localHint);
       }
 
       const idx = Number(slideEl.dataset.slideIdx);

@@ -1244,9 +1244,10 @@ body {
   pointer-events: none;
 }
 
-.sketch-sheet-floating {
+.sketch-sheet-floating,
+.ai-sheet-floating {
   pointer-events: auto;
-  max-height: 50dvh;
+  max-height: 52dvh;
   box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.8);
   border-top: 1px solid var(--border-strong);
 }
