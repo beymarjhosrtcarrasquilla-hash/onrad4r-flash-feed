@@ -9,9 +9,7 @@ async function callGemini(apiKey, model, prompt, systemInstruction = '') {
   }
 
   const cleanKey = apiKey.trim();
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model || 'gemini-2.5-flash'
-  )}:generateContent`;
+  const modelId = encodeURIComponent(model || 'gemini-2.5-flash');
 
   const body = {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -25,7 +23,8 @@ async function callGemini(apiKey, model, prompt, systemInstruction = '') {
     body.systemInstruction = { parts: [{ text: systemInstruction }] };
   }
 
-  const res = await fetch(endpoint, {
+  const endpoint1 = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`;
+  let res = await fetch(endpoint1, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -33,6 +32,16 @@ async function callGemini(apiKey, model, prompt, systemInstruction = '') {
     },
     body: JSON.stringify(body),
   });
+
+  // Some AQ. keys issued via Google Cloud / AI Studio are Vertex Express keys
+  if (!res.ok && (res.status === 400 || res.status === 401) && cleanKey.startsWith('AQ.')) {
+    const endpoint2 = `https://aiplatform.googleapis.com/v1/publishers/google/models/${modelId}:generateContent?key=${encodeURIComponent(cleanKey)}`;
+    res = await fetch(endpoint2, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
 
   if (!res.ok) {
     const errText = await res.text();
