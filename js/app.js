@@ -17,6 +17,8 @@ let selectedLibraryAreaId = null;
 let selectedLibraryDeckId = null;
 let currentStudioTab = 'ai-gen';
 let activeAiCardId = null;
+let activeFeedCardId = null;
+const aiBusyCardIds = new Set();
 let activeSketchCardId = null;
 let sketchPad = null;
 let heatmapMonthOffset = 0;
@@ -221,12 +223,17 @@ function renderFeed() {
     return;
   }
 
-  scroller.innerHTML = queue.map((card, idx) => renderFeedSlide(card, idx)).join('');
+  let activeIdx = activeFeedCardId ? queue.findIndex((c) => c.id === activeFeedCardId) : 0;
+  if (activeIdx < 0 || activeIdx >= queue.length) activeIdx = 0;
+  const activeCard = queue[activeIdx];
+  activeFeedCardId = activeCard.id;
+
+  scroller.innerHTML = renderFeedSlide(activeCard, activeIdx, queue.length);
   cardViewStartMs = Date.now();
   bindFeedEvents(scroller, queue);
 }
 
-function renderFeedSlide(card, idx) {
+function renderFeedSlide(card, idx, totalCount = 1) {
   const area = store.getArea(card.areaId) || { name: 'General', icon: 'folder', color: '#84cc16' };
   const deck = store.getDeck(card.deckId) || { name: 'General', icon: 'book' };
   const mastery = getMasteryLevel(card);
@@ -263,6 +270,9 @@ function renderFeedSlide(card, idx) {
   }
 
   const tagsHtml = (card.tags || []).map((t) => `<span class="tag-chip">#${escapeHtml(t)}</span>`).join('');
+  const imgBackHtml = card.imageDataUrl
+    ? `<div class="card-answer-img-wrap"><img class="card-answer-img" src="${escapeHtml(card.imageDataUrl)}" alt="Imagen de apoyo" data-zoom-img /></div>`
+    : '';
   const sketchBackHtml = card.sketchDataUrl
     ? `<div class="card-sketch-preview"><img src="${card.sketchDataUrl}" alt="Recuerdo visual guardado" /></div>`
     : '';
@@ -277,9 +287,16 @@ function renderFeedSlide(card, idx) {
           <span style="color:${area.color};display:inline-flex;">${icon(area.icon, { size: 14 })}</span>
           <span>${escapeHtml(deck.name)}</span>
         </div>
-        <button class="mastery-badge mastery-${mastery}" data-fsrs-inspect="${card.id}" title="Ver estado de repetición espaciada">
-          ${masteryLabels[mastery]}${aheadLabel}
-        </button>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <div class="card-nav-stepper">
+            <button class="card-nav-btn" data-nav-prev ${idx <= 0 ? 'disabled' : ''} title="Tarjeta anterior">‹</button>
+            <span>${idx + 1}/${totalCount}</span>
+            <button class="card-nav-btn" data-nav-next ${idx >= totalCount - 1 ? 'disabled' : ''} title="Siguiente tarjeta">›</button>
+          </div>
+          <button class="mastery-badge mastery-${mastery}" data-fsrs-inspect="${card.id}" title="Ver estado de repetición espaciada">
+            ${masteryLabels[mastery]}${aheadLabel}
+          </button>
+        </div>
       </div>
 
       <div class="slide-stage">
@@ -304,9 +321,10 @@ function renderFeedSlide(card, idx) {
                    <div class="card-divider"></div>
                    <div class="card-back-label">Respuesta / Nota</div>
                    <div class="card-back-text">${renderMathAndFormatting(card.back || 'Completado')}</div>
+                   ${imgBackHtml}
                    ${sketchBackHtml}
                  </div>`
-              : `<div class="tap-hint">Toca la tarjeta para revelar · Desliza ↑ para siguiente</div>`
+              : `<div class="tap-hint">Toca la tarjeta para revelar</div>`
           }
         </div>
 
@@ -374,7 +392,7 @@ function bindFeedEvents(scroller, queue) {
     const card = queue.find((c) => c.id === cardId);
     if (slide && card) {
       const idx = Number(slide.dataset.slideIdx);
-      slide.outerHTML = renderFeedSlide(card, idx);
+      slide.outerHTML = renderFeedSlide(card, idx, queue.length);
       bindSlideListeners(scroller.querySelector(`[data-card-id="${cardId}"]`), queue);
     }
   };
@@ -385,6 +403,34 @@ function bindFeedEvents(scroller, queue) {
     slideEl.querySelector('[data-reveal-card]')?.addEventListener('click', (e) => {
       if (e.target.closest('.quiz-opt-btn')) return;
       revealCard(slideEl.dataset.cardId);
+    });
+
+    slideEl.querySelector('[data-nav-prev]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = Number(slideEl.dataset.slideIdx);
+      if (idx > 0 && queue[idx - 1]) {
+        haptic(8);
+        activeFeedCardId = queue[idx - 1].id;
+        renderFeed();
+      }
+    });
+
+    slideEl.querySelector('[data-nav-next]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = Number(slideEl.dataset.slideIdx);
+      if (idx < queue.length - 1 && queue[idx + 1]) {
+        haptic(8);
+        activeFeedCardId = queue[idx + 1].id;
+        renderFeed();
+      }
+    });
+
+    slideEl.querySelector('[data-zoom-img]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const src = e.currentTarget.getAttribute('src');
+      if (src) {
+        openModal('Imagen de apoyo', `<div style="text-align:center;"><img src="${escapeHtml(src)}" style="max-width:100%;max-height:72vh;border-radius:12px;" /></div>`);
+      }
     });
 
     slideEl.querySelector('[data-reveal-btn]')?.addEventListener('click', () => {
@@ -401,7 +447,7 @@ function bindFeedEvents(scroller, queue) {
       const rerender = () => {
         const cur = scroller.querySelector(`[data-card-id="${cid}"]`);
         if (!cur) return;
-        cur.outerHTML = renderFeedSlide(card, Number(cur.dataset.slideIdx));
+        cur.outerHTML = renderFeedSlide(card, Number(cur.dataset.slideIdx), queue.length);
         bindSlideListeners(scroller.querySelector(`[data-card-id="${cid}"]`));
       };
       if (hintMap.has(cid)) {
@@ -444,7 +490,7 @@ function bindFeedEvents(scroller, queue) {
         revealedCardIds.add(cid);
         const card = queue.find((c) => c.id === cid);
         const idx = Number(slideEl.dataset.slideIdx);
-        slideEl.outerHTML = renderFeedSlide(card, idx);
+        slideEl.outerHTML = renderFeedSlide(card, idx, queue.length);
         bindSlideListeners(scroller.querySelector(`[data-card-id="${cid}"]`));
       });
     });
@@ -496,21 +542,17 @@ function bindFeedEvents(scroller, queue) {
           showToast(`Programada ${res.label} · +${rating >= 3 ? 15 : 8} XP`);
         }
 
-        // Update the rated card's DOM immediately so its new FSRS mastery/due pill is reflected live
+        const idx = Number(slideEl.dataset.slideIdx);
+        const nextCard = queue[idx + 1] || queue[0];
         const updatedCard = store.state.cards.find((c) => c.id === cid);
-        const nextSlide = slideEl.nextElementSibling;
-        if (updatedCard && store.state.settings.autoScrollOnRate && nextSlide) {
-          const idx = Number(slideEl.dataset.slideIdx);
-          slideEl.outerHTML = renderFeedSlide(updatedCard, idx);
-          bindSlideListeners(scroller.querySelector(`[data-card-id="${cid}"]`));
-          scroller.scrollTo({ top: nextSlide.offsetTop, behavior: 'smooth' });
-          const { dueCount, newCount } = buildFeedQueue(store.state.cards, {
-            ...feedFilter,
-            examDeckIds: getUpcomingExamDeckIds(),
-            fsrs: store.fsrs,
-          });
-          renderFeedHud(dueCount + newCount);
+        if (updatedCard && store.state.settings.autoScrollOnRate && nextCard && nextCard.id !== cid) {
+          slideEl.outerHTML = renderFeedSlide(updatedCard, idx, queue.length);
+          activeFeedCardId = nextCard.id;
+          setTimeout(() => {
+            if (currentView === 'feed') renderFeed();
+          }, 260);
         } else {
+          activeFeedCardId = nextCard?.id || null;
           renderFeed();
         }
       });
@@ -1111,7 +1153,7 @@ function renderStudio() {
       <button class="btn-secondary" id="btn-test-ai" style="margin-bottom:10px;">Probar conexión IA ahora</button>
       <div id="cfg-test-result" style="font-size:12px;color:var(--text-muted);margin-bottom:12px;"></div>
       <button class="btn-secondary" id="btn-reset-seed" style="color:#fca5a5;">Restaurar mazos de ejemplo</button>
-      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v17</p>`;
+      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v18</p>`;
 
     document.getElementById('btn-save-cfg').addEventListener('click', () => {
       store.updateSettings({
@@ -1198,21 +1240,34 @@ function renderAiFormattedText(rawText = '') {
   return html;
 }
 
+function sanitizeSvgBlock(rawSvg = '') {
+  const m = rawSvg.match(/<svg[\s\S]*?<\/svg>/i);
+  if (!m) return '';
+  return m[0]
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '');
+}
+
 async function renderRichAiTextToHtml(text, mermaidJobs) {
-  const parts = text.split(/(```mermaid[\s\S]*?```)/gi);
+  const parts = text.split(/(```(?:mermaid|svg)[\s\S]*?```)/gi);
   let html = '';
 
   for (const part of parts) {
     const m = part.match(/^```mermaid\s*([\s\S]*?)```$/i);
+    const s = part.match(/^```svg\s*([\s\S]*?)```$/i);
     if (m) {
       const id = `mmd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       html += `<div class="mermaid-box" id="${id}">Renderizando diagrama...</div>`;
       mermaidJobs.push({ id, code: m[1].trim() });
+    } else if (s) {
+      const cleanSvg = sanitizeSvgBlock(s[1]);
+      if (cleanSvg) html += `<div class="svg-diagram-box">${cleanSvg}</div>`;
     } else if (part.trim()) {
       html += `<div>${renderAiFormattedText(part.trim())}</div>`;
     }
   }
-  return html || renderMathAndFormatting(text);
+  return html || renderAiFormattedText(text);
 }
 
 async function renderAiHistory(card, container) {
@@ -1262,7 +1317,9 @@ function openAiSheet(cardId) {
 }
 
 async function runAiTutor(mode, customQuestion = '') {
-  const card = store.state.cards.find((c) => c.id === activeAiCardId);
+  const targetCardId = activeAiCardId;
+  if (!targetCardId || aiBusyCardIds.has(targetCardId)) return;
+  const card = store.state.cards.find((c) => c.id === targetCardId);
   if (!card) return;
   const respBox = document.getElementById('ai-sheet-response');
   const apiKey = store.state.settings.geminiApiKey;
@@ -1285,15 +1342,20 @@ async function runAiTutor(mode, customQuestion = '') {
   const userLabel = modeLabels[mode] || 'Consulta';
   const prevHistory = Array.isArray(card.aiHistory) ? [...card.aiHistory] : [];
   prevHistory.push({ role: 'user', text: userLabel });
-  store.updateCard(card.id, { aiHistory: prevHistory });
-  await renderAiHistory(card, respBox);
+  store.updateCard(targetCardId, { aiHistory: prevHistory });
+  if (activeAiCardId === targetCardId) {
+    await renderAiHistory(card, respBox);
+  }
 
   const loadingEl = document.createElement('div');
   loadingEl.className = 'ai-msg-ai';
   loadingEl.textContent = 'Pensando respuesta...';
-  respBox.firstElementChild?.appendChild(loadingEl);
-  respBox.scrollTop = respBox.scrollHeight;
+  if (activeAiCardId === targetCardId) {
+    respBox.firstElementChild?.appendChild(loadingEl);
+    respBox.scrollTop = respBox.scrollHeight;
+  }
 
+  aiBusyCardIds.add(targetCardId);
   try {
     const areaName = store.getArea(card.areaId)?.name || 'General';
     const deckName = store.getDeck(card.deckId)?.name || 'General';
@@ -1306,12 +1368,20 @@ async function runAiTutor(mode, customQuestion = '') {
       mode,
       customQuestion,
     });
-    const nextHistory = [...(card.aiHistory || []), { role: 'ai', text }];
-    store.updateCard(card.id, { aiHistory: nextHistory });
-    await renderAiHistory(card, respBox);
+    const latestCard = store.state.cards.find((c) => c.id === targetCardId);
+    if (!latestCard) return;
+    const nextHistory = [...(latestCard.aiHistory || []), { role: 'ai', text }];
+    store.updateCard(targetCardId, { aiHistory: nextHistory });
+    if (activeAiCardId === targetCardId) {
+      await renderAiHistory(latestCard, respBox);
+    }
   } catch (err) {
-    loadingEl.style.color = '#fca5a5';
-    loadingEl.textContent = `Error: ${err.message}`;
+    if (activeAiCardId === targetCardId) {
+      loadingEl.style.color = '#fca5a5';
+      loadingEl.textContent = `Error: ${err.message}`;
+    }
+  } finally {
+    aiBusyCardIds.delete(targetCardId);
   }
 }
 
@@ -1470,6 +1540,20 @@ function openEditCardModal(cardId) {
       <label class="form-label">Etiquetas (separadas por coma)</label>
       <input class="form-input" id="edit-tags" value="${escapeHtml((card.tags || []).join(', '))}" />
     </div>
+    <div class="form-group">
+      <label class="form-label">Imagen de apoyo en respuesta (opcional)</label>
+      <input class="form-input" id="edit-img-url" placeholder="Pega una URL de imagen o sube una abajo..." value="${escapeHtml(card.imageDataUrl && !card.imageDataUrl.startsWith('data:') ? card.imageDataUrl : '')}" style="margin-bottom:8px;" />
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <label class="icon-btn" style="cursor:pointer;">
+          Subir imagen
+          <input type="file" id="edit-img-file" accept="image/*" style="display:none;" />
+        </label>
+        <button class="icon-btn" id="edit-clear-img" style="color:#fca5a5;${card.imageDataUrl ? '' : 'display:none;'}">Quitar imagen</button>
+      </div>
+      <div id="edit-img-preview" style="margin-top:8px;">
+        ${card.imageDataUrl ? `<img src="${escapeHtml(card.imageDataUrl)}" style="max-width:100%;max-height:130px;border-radius:10px;border:1px solid var(--border);" />` : ''}
+      </div>
+    </div>
     ${
       card.sketchDataUrl
         ? `<div class="form-group" style="display:flex;align-items:center;justify-content:space-between;">
@@ -1483,6 +1567,45 @@ function openEditCardModal(cardId) {
       <button class="btn-primary" id="edit-save">Guardar cambios</button>
     </div>`
   );
+
+  let pendingImageDataUrl = card.imageDataUrl || '';
+  document.getElementById('edit-img-file')?.addEventListener('change', (ev) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 860;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        pendingImageDataUrl = canvas.toDataURL('image/jpeg', 0.78);
+        document.getElementById('edit-img-preview').innerHTML = `<img src="${pendingImageDataUrl}" style="max-width:100%;max-height:130px;border-radius:10px;border:1px solid var(--border);" />`;
+        document.getElementById('edit-clear-img').style.display = 'inline-flex';
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  document.getElementById('edit-img-url')?.addEventListener('input', (ev) => {
+    const url = ev.target.value.trim();
+    pendingImageDataUrl = url;
+    document.getElementById('edit-img-preview').innerHTML = url
+      ? `<img src="${escapeHtml(url)}" style="max-width:100%;max-height:130px;border-radius:10px;border:1px solid var(--border);" />`
+      : '';
+    document.getElementById('edit-clear-img').style.display = url ? 'inline-flex' : 'none';
+  });
+
+  document.getElementById('edit-clear-img')?.addEventListener('click', () => {
+    pendingImageDataUrl = '';
+    document.getElementById('edit-img-url').value = '';
+    document.getElementById('edit-img-preview').innerHTML = '';
+    document.getElementById('edit-clear-img').style.display = 'none';
+  });
 
   document.getElementById('edit-clear-sketch')?.addEventListener('click', () => {
     store.updateCard(cardId, { sketchDataUrl: undefined });
@@ -1510,7 +1633,7 @@ function openEditCardModal(cardId) {
       .value.split(',')
       .map((t) => t.trim().replace(/^#/, ''))
       .filter(Boolean);
-    store.updateCard(cardId, { front, back, tags });
+    store.updateCard(cardId, { front, back, tags, imageDataUrl: pendingImageDataUrl || undefined });
     closeModal();
     showToast('Tarjeta actualizada');
     if (currentView === 'feed') renderFeed();

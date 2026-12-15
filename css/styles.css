@@ -186,10 +186,8 @@ body {
 /* ==================== VERTICAL SCROLL-SNAP FEED ==================== */
 .feed-scroller {
   flex: 1;
-  overflow-y: auto;
-  scroll-snap-type: y mandatory;
-  scroll-behavior: smooth;
-  scrollbar-width: none;
+  overflow: hidden;
+  position: relative;
 }
 
 .feed-scroller::-webkit-scrollbar {
@@ -1573,4 +1571,66 @@ body {
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+.card-nav-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.card-nav-btn {
+  background: none;
+  border: none;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+  border-radius: 999px;
+}
+
+.card-nav-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.card-answer-img-wrap {
+  margin-top: 10px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: #0d0d11;
+}
+
+.card-answer-img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+
+.svg-diagram-box {
+  background: #0d0d11;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 10px;
+  margin: 8px 0;
+  overflow-x: auto;
+  display: flex;
+  justify-content: center;
+}
+
+.svg-diagram-box svg {
+  max-width: 100%;
+  height: auto;
 }
