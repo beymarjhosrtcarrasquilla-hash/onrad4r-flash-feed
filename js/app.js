@@ -293,22 +293,7 @@ function renderFeedSlide(card, idx, totalCount = 1) {
       ? renderClozeFront(card.front, isRevealed)
       : renderMathAndFormatting(card.front);
 
-  let quizHtml = '';
-  if (card.type === 'quiz' && Array.isArray(card.options)) {
-    const chosen = answeredQuizMap.get(card.id);
-    quizHtml = `<div class="quiz-options">
-      ${card.options
-        .map((opt, oi) => {
-          let cls = '';
-          if (chosen !== undefined) {
-            if (oi === card.correctIndex) cls = 'correct';
-            else if (oi === chosen) cls = 'wrong';
-          }
-          return `<button class="quiz-opt-btn ${cls}" data-quiz-card="${card.id}" data-opt="${oi}">${escapeHtml(opt)}</button>`;
-        })
-        .join('')}
-    </div>`;
-  }
+  const quizHtml = '';
 
   const tagsHtml = (card.tags || []).map((t) => `<span class="tag-chip">#${escapeHtml(t)}</span>`).join('');
   const imgBackHtml = card.imageDataUrl
@@ -638,7 +623,8 @@ function renderLibrary(searchQuery = '') {
       </div>
       <div style="display:flex;gap:8px;margin-bottom:14px;">
         <button class="btn-primary" style="flex:1;display:flex;align-items:center;justify-content:center;gap:8px;" id="btn-study-this-deck">${icon('zap', { size: 16 })} Estudiar mazo</button>
-        <button class="btn-secondary" style="width:auto;padding:0 12px;display:flex;align-items:center;gap:6px;font-size:12px;" id="btn-clear-deck-ai" title="Limpiar chats IA al completar el mazo">${icon('trash', { size: 14 })} Chats IA</button>
+        <button class="btn-secondary" style="width:auto;padding:0 14px;display:flex;align-items:center;gap:6px;font-size:13px;" id="btn-quiz-deck" title="Modo Quiz extra para probar el mazo">${icon('sparkles', { size: 14 })} Quiz</button>
+        <button class="btn-secondary" style="width:auto;padding:0 12px;display:flex;align-items:center;gap:6px;font-size:12px;" id="btn-clear-deck-ai" title="Limpiar chats IA al completar el mazo">${icon('trash', { size: 14 })} Chats</button>
       </div>
       <div class="form-group" style="position:relative;">
         <input type="text" class="form-input" id="deck-card-search" value="${escapeHtml(searchQuery)}" placeholder="Buscar tarjeta o etiqueta..." style="padding-left:36px;" />
@@ -667,6 +653,7 @@ function renderLibrary(searchQuery = '') {
       selectedLibraryDeckId = null;
       renderLibrary();
     });
+    document.getElementById('btn-quiz-deck')?.addEventListener('click', () => openDeckQuizModal(deck.id));
     document.getElementById('btn-clear-deck-ai')?.addEventListener('click', () => {
       const n = store.clearAiHistoryForFilter({ deckId: deck.id });
       showToast(n > 0 ? `Chats IA limpiados (${n} tarjetas)` : 'Este mazo no tiene chats IA');
@@ -1201,7 +1188,7 @@ function renderStudio() {
       <button class="btn-secondary" id="btn-test-ai" style="margin-bottom:10px;">Probar conexión IA ahora</button>
       <div id="cfg-test-result" style="font-size:12px;color:var(--text-muted);margin-bottom:12px;"></div>
       <button class="btn-secondary" id="btn-reset-seed" style="color:#fca5a5;">Restaurar mazos de ejemplo</button>
-      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v21</p>`;
+      <p style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:14px;">RADAR FlashFeed · v22</p>`;
 
     document.getElementById('btn-save-cfg').addEventListener('click', () => {
       store.updateSettings({
@@ -1786,6 +1773,88 @@ function openEditCardModal(cardId) {
     if (currentView === 'feed') renderFeed();
     if (currentView === 'library') renderLibrary();
   });
+}
+
+function openDeckQuizModal(deckId) {
+  const deck = store.getDeck(deckId);
+  const deckCards = store.state.cards.filter((c) => c.deckId === deckId);
+  if (deckCards.length < 2) {
+    showToast('Necesitas al menos 2 tarjetas en este mazo para hacer un Quiz.');
+    return;
+  }
+  const pool = [...deckCards].sort(() => Math.random() - 0.5).slice(0, 10);
+  const allBacks = store.state.cards
+    .map((c) => (c.back || '').replace(/\{\{c\d+::(.*?)\}\}/g, '$1').trim())
+    .filter(Boolean);
+
+  let qIdx = 0;
+  let score = 0;
+  let answered = false;
+
+  const buildOptions = (card) => {
+    if (card.type === 'quiz' && Array.isArray(card.options) && card.options.length >= 2) {
+      return { options: card.options, correctIndex: card.correctIndex || 0 };
+    }
+    const correct = (card.back || '').replace(/\{\{c\d+::(.*?)\}\}/g, '$1').trim() || 'Respuesta correcta';
+    const distractors = [...new Set(allBacks.filter((b) => b !== correct))]
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3);
+    const mixed = [correct, ...distractors].sort(() => Math.random() - 0.5);
+    return { options: mixed, correctIndex: mixed.indexOf(correct) };
+  };
+
+  const renderQ = () => {
+    if (qIdx >= pool.length) {
+      const pct = Math.round((score / pool.length) * 100);
+      openModal(
+        `Quiz completado · ${escapeHtml(deck?.name || 'Mazo')}`,
+        `<div style="text-align:center;padding:12px 0;">
+           <div style="font-size:34px;font-weight:800;color:var(--accent);">${score} / ${pool.length}</div>
+           <p style="color:var(--text-dim);margin:6px 0 16px;">${pct}% de aciertos en este repaso extra</p>
+           <button class="btn-primary" id="quiz-retry-btn">Repetir Quiz</button>
+         </div>`
+      );
+      document.getElementById('quiz-retry-btn')?.addEventListener('click', () => openDeckQuizModal(deckId));
+      return;
+    }
+    answered = false;
+    const card = pool[qIdx];
+    const { options, correctIndex } = buildOptions(card);
+    const qText = (card.front || '').replace(/\{\{c\d+::(.*?)(?:::[^}]+)?\}\}/g, '_____');
+
+    openModal(
+      `Modo Quiz (${qIdx + 1}/${pool.length}) · ${escapeHtml(deck?.name || '')}`,
+      `<div style="font-size:15px;font-weight:700;margin-bottom:14px;line-height:1.45;">${renderMathAndFormatting(qText)}</div>
+       <div class="quiz-options" id="modal-quiz-opts">
+         ${options.map((opt, oi) => `<button class="quiz-opt-btn" data-mq-opt="${oi}">${renderMathAndFormatting(opt)}</button>`).join('')}
+       </div>
+       <div id="modal-quiz-feedback" style="margin-top:12px;font-size:13px;color:var(--text-dim);"></div>
+       <button class="btn-primary hidden" id="modal-quiz-next" style="margin-top:14px;">${qIdx + 1 >= pool.length ? 'Ver resultado' : 'Siguiente pregunta'}</button>`
+    );
+
+    document.querySelectorAll('[data-mq-opt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (answered) return;
+        answered = true;
+        const chosen = Number(btn.dataset.mqOpt);
+        if (chosen === correctIndex) score += 1;
+        document.querySelectorAll('[data-mq-opt]').forEach((b, bi) => {
+          if (bi === correctIndex) b.classList.add('correct');
+          else if (bi === chosen) b.classList.add('wrong');
+        });
+        const fb = document.getElementById('modal-quiz-feedback');
+        if (fb) fb.innerHTML = chosen === correctIndex ? '<strong style="color:var(--accent);">¡Correcto!</strong>' : `<strong style="color:#fca5a5;">Respuesta:</strong> ${renderMathAndFormatting(options[correctIndex])}`;
+        document.getElementById('modal-quiz-next')?.classList.remove('hidden');
+      });
+    });
+
+    document.getElementById('modal-quiz-next')?.addEventListener('click', () => {
+      qIdx += 1;
+      renderQ();
+    });
+  };
+
+  renderQ();
 }
 
 function openExamDateModal(deckId) {

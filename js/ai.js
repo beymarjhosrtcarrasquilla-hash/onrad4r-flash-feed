@@ -42,7 +42,7 @@ async function callLLM(apiKey, model, prompt, systemInstruction = '') {
   if (cleanKey.startsWith('sk-or-')) {
     const callOR = async (orModel) => {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 20000);
+      const timer = setTimeout(() => ctrl.abort(), 12000);
       try {
         const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
           method: 'POST',
@@ -79,7 +79,7 @@ async function callLLM(apiKey, model, prompt, systemInstruction = '') {
       }
     };
 
-    const models = ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free', 'openrouter/free'];
+    const models = ['google/gemma-4-26b-a4b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'openrouter/free', 'google/gemma-4-31b-it:free'];
     let lastErr = 'Error desconocido en OpenRouter.';
     for (const m of models) {
       const out = await callOR(m);
