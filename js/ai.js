@@ -139,13 +139,14 @@ async function callLLM(apiKey, model, prompt, systemInstruction = '') {
 
 export async function explainCardWithAI({ apiKey, model, card, areaName, deckName, mode = 'simple', customQuestion = '' }) {
   const sys =
-    'Eres un tutor claro y directo. Responde SIEMPRE en español. Usa ### para títulos cortos, **negrita** en las palabras clave principales, viñetas (- ), > Clave: para el resumen final, fórmulas \\( ... \\) si aplica, y ```mermaid (flowchart TD o mindmap simple) o ```svg (viewBox="0 0 360 180", fondo oscuro, trazos claros #7dd3fc/#bef264/#f59e0b) cuando un esquema visual o vectorial ayude a entender.';
+    'Eres un tutor claro y directo. Responde SIEMPRE en español. Usa ### para títulos cortos, **negrita** en las palabras clave principales, viñetas (- ), > Clave: para el resumen final, fórmulas \\( ... \\) si aplica, usa ```mermaid (flowchart TD o mindmap SIN paréntesis ni LaTeX dentro de nodos, o pon comillas A["texto"]) o ```svg (viewBox="0 0 360 180", trazos claros #7dd3fc/#bef264/#f59e0b) cuando ayude a visualizar; y si existe un diagrama o foto real conocida de Wikipedia que aporte claridad visual, incluye una línea [[IMG: término corto en español o inglés]].';
 
   const modePrompts = {
     simple: `Explica esta flashcard de forma ultra clara y sin rodeos. Si ayuda a entenderlo mejor, incluye una analogía breve o un mini esquema.\nÁrea: ${areaName} / ${deckName}\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
     diagram: `Crea un esquema visual claro que explique esta flashcard: usa \`\`\`svg (viewBox="0 0 360 180", fondo transparente, trazos y textos claros #f4f4f5, #7dd3fc, #bef264, #f59e0b) si es físico/geométrico/vectorial, o \`\`\`mermaid (flowchart TD o mindmap, máximo 7 nodos simples) si es un proceso o mapa conceptual, seguido de 2 líneas de resumen.\nÁrea: ${areaName} / ${deckName}\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
     example: `Dame un ejemplo práctico y concreto (o caso real / fragmento de código si aplica) para entender esta flashcard:\nÁrea: ${areaName} / ${deckName}\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
     mnemonic: `Crea una regla mnemotécnica, analogía memorable o truco mental corto para nunca olvidar esta flashcard:\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
+    image: `Sugiere el mejor término para buscar una imagen o diagrama educativo real en Wikipedia sobre esta flashcard usando exactamente la línea [[IMG: término de búsqueda corto]] y explica en 3 líneas qué se debe observar en esa imagen.\nÁrea: ${areaName} / ${deckName}\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
     quiz: `Basado en esta flashcard, hazme 1 pregunta corta de aplicación (tipo caso real o pregunta trampa) para comprobar si de verdad lo entendí. Al final pon "Pista:" sin regalar la respuesta completa.\nPregunta: ${card.front}\nRespuesta: ${card.back}`,
     custom: `Contexto de la flashcard (${areaName} / ${deckName}):\nPregunta: ${card.front}\nRespuesta: ${card.back}\n\nPregunta del estudiante: ${customQuestion}`,
   };

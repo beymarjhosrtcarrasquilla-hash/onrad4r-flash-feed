@@ -165,6 +165,20 @@ class Store {
     this.save();
   }
 
+  clearAiHistoryForFilter({ areaId = 'all', deckId = 'all' } = {}) {
+    let cleared = 0;
+    for (const c of this.state.cards) {
+      if (deckId !== 'all' && c.deckId !== deckId) continue;
+      if (areaId !== 'all' && c.areaId !== areaId) continue;
+      if (Array.isArray(c.aiHistory) && c.aiHistory.length > 0) {
+        c.aiHistory = [];
+        cleared += 1;
+      }
+    }
+    if (cleared > 0) this.save();
+    return cleared;
+  }
+
   toggleFavorite(cardId) {
     const card = this.state.cards.find((c) => c.id === cardId);
     if (!card) return;

@@ -59,6 +59,7 @@
         <div class="area-filter-strip" id="feed-area-pills">
           <!-- Dynamically populated -->
         </div>
+        <div class="hud-deck-stats" id="hud-deck-stats"></div>
       </header>
 
       <main id="feed-scroller" class="feed-scroller" tabindex="0">
@@ -74,7 +75,7 @@
           <p class="page-subtitle">Clasificación por áreas de vida y mazos</p>
         </div>
         <button class="icon-btn" id="btn-new-area" title="Nueva Área">
-          <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v18"/></svg>
+          <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v19"/></svg>
           Área
         </button>
       </header>
@@ -114,7 +115,7 @@
           Generar IA
         </button>
         <button class="studio-tab" data-tab="manual">
-          <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v18"/></svg>
+          <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v19"/></svg>
           Manual
         </button>
         <button class="studio-tab" data-tab="import">
@@ -164,7 +165,7 @@
         </div>
         <div style="display:flex;align-items:center;gap:6px;">
           <button class="icon-circle-btn" id="ai-sheet-clear" title="Limpiar chat" aria-label="Limpiar chat">
-            <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v18c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+            <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v19c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
           </button>
           <button class="icon-circle-btn" id="ai-sheet-expand" title="Ver en grande / normal" aria-label="Expandir">
             <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg>
@@ -181,6 +182,7 @@
         <button class="ai-chip" data-ai-mode="example">Dame un ejemplo</button>
         <button class="ai-chip" data-ai-mode="mnemonic">Regla mental</button>
         <button class="ai-chip" data-ai-mode="quiz">Hazme un quiz</button>
+        <button class="ai-chip" data-ai-mode="image">Imagen web</button>
       </div>
 
       <div id="ai-sheet-response" class="ai-response-box">

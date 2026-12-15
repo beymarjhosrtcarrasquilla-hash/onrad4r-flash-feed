@@ -1,4 +1,4 @@
-const CACHE_NAME = 'flashfeed-v18';
+const CACHE_NAME = 'flashfeed-v19';
 const ASSETS = [
   './',
   './index.html',
